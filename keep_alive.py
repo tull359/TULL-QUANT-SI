@@ -1,24 +1,18 @@
-# Tull Quant SI - Keep Alive
-# Keeps Fly.io awake + sends heartbeat
 
-import threading
-import time
-import os
-import requests
+from flask import Flask
+from threading import Thread
+
+app = Flask('')
+
+@app.route('/')
+def home():
+    return "TULL is alive ✅"
+
+def run():
+    app.run(host='0.0.0.0', port=8080)
 
 def keep_alive():
-    def run():
-        while True:
-            try:
-                # Ping itself so Fly doesn't sleep
-                print("Tull heartbeat - still alive...")
-            except Exception as e:
-                print("Keep alive error:", e)
-            time.sleep(300)  # every 5 minutes
-    threading.Thread(target=run, daemon=True).start()
+    t = Thread(target=run)
+    t.start()
     print("Keep Alive started")
-
-if __name__ == "__main__":
-    keep_alive()
-    while True:
-        time.sleep(60)
+    
