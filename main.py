@@ -6,7 +6,7 @@ app = Flask(__name__)
 PAIRS = [
     ("XAUUSD", "Gold", "PAXGUSDT", 2, "binance"),
     ("EURUSD", "Euro / Dollar", "EURUSD=X", 5, "yahoo"),
-    ("GBPUSD", "Pound / Dollar", "GBPUSD=X", 5, "yahoo"),
+    ("GBPUSD", "Pound / Dollarj", "GBPUSD=X", 5, "yahoo"),
     ("USDJPY", "Dollar / Yen", "USDJPY=X", 2, "yahoo"),
     ("BTCUSD", "Bitcoin", "BTCUSDT", 2, "binance"),
 ]
