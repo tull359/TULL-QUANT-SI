@@ -1,52 +1,77 @@
-import os
-import threading
-import time
-from flask import Flask, request, jsonify
-import requests
+from flask import Flask
+from datetime import datetime
+import random
 
 app = Flask(__name__)
 
-DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK_URL", "")
-
-def send_discord(msg):
-    if not DISCORD_WEBHOOK:
-        print("No webhook set, would send:", msg)
-        return
-    try:
-        requests.post(DISCORD_WEBHOOK, json={"content": msg}, timeout=10)
-    except Exception as e:
-        print("【entity-Discord¦canonical_name=Discord】 error:", e)
-
 @app.route("/")
 def home():
-    return "Tull Quant SI is ALIVE", 200
+    # This is your Signal of the Day for XAUUSD
+    # Change these numbers when you want a new signal
+    signal = {
+        "pair": "XAUUSD",
+        "direction": "BUY",
+        "confidence": 92,
+        "min_entry": "4170.50000",
+        "max_entry": "4172.97000",
+        "stop_loss": "4155.00000",
+        "tp1": "4201.50000",
+        "tp2": "4209.25000",
+        "analysis": "Broken resistance now acting as support. A BUY LIMIT order is placed below current price waiting for a retest of the zone."
+    }
 
-@app.route("/webhook", methods=["POST"])
-def webhook():
-    try:
-        data = request.get_json(force=True, silent=True) or {}
-        symbol = data.get("symbol", "UNKNOWN")
-        price = data.get("price", "?")
-        msg = f"🚨 **TRADINGVIEW ALERT**\nSymbol: `{symbol}`\nPrice: `{price}`\nTull is checking..."
-        send_discord(msg)
-        # Try to run brain if it exists
-        try:
-            from brain import analyze
-            result = analyze(symbol, price)
-            send_discord(result)
-        except Exception as e:
-            print("Brain error:", e)
-        return jsonify({"status": "ok"}), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    now = datetime.now().strftime("%m/%d/%Y, %I:%M:%S %p")
+    color = "#22c55e" if signal["direction"] == "BUY" else "#ef4444"
 
-def watchlist_loop():
-    # Sends a heartbeat every 6 hours so you know Tull is alive
-    while True:
-        time.sleep(6 * 60 * 60)
-        send_discord("✅ **TULL WATCHLIST CHECK**\nTull is alive on Fly.io. Waiting for TradingView signals...")
+    return f"""
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+      body {{ font-family: sans-serif; background: #f2f2f7; margin:0; padding:16px; }}
+      .card {{ background: white; border-radius: 20px; padding: 20px; max-width: 420px; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }}
+      .top {{ display:flex; justify-content:space-between; align-items:center; }}
+      .conf {{ background:#111; color:white; padding:6px 12px; border-radius:20px; font-size:13px; }}
+      .pair-row {{ display:flex; justify-content:space-between; align-items:center; margin-top:16px; }}
+      .pair {{ font-size:28px; font-weight:800; }}
+      .buy {{ background:#dcfce7; color:{color}; padding:8px 16px; border-radius:20px; font-weight:800; }}
+      .label {{ font-weight:700; margin-top:22px; }}
+      .box2 {{ display:flex; gap:10px; margin-top:8px; }}
+      .box {{ background:#f8f9fb; flex:1; padding:12px; border-radius:12px; }}
+      .box small {{ color:#666; }}
+      .box b {{ font-size:16px; display:block; margin-top:4px; }}
+      .sl {{ background:#fee2e2; padding:12px; border-radius:12px; margin-top:8px; }}
+      .sl b {{ color:#dc2626; }}
+      .tp {{ background:#dcfce7; padding:12px; border-radius:12px; margin-top:8px; }}
+      .tp b {{ color:#16a34a; }}
+    </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="top">
+          <h2 style="margin:0;">✨ Signal of the Day</h2>
+          <span class="conf">◉ {signal['confidence']}% Confidence</span>
+        </div>
+        <p style="color:#666; font-size:13px;">Generated on {now} • AI Engine: TULL Assistant V1.0</p>
+        <div class="pair-row">
+          <div><small style="color:#666;">Pair</small><div class="pair">{signal['pair']}</div></div>
+          <div class="buy">↗ {signal['direction']}</div>
+        </div>
+        <div class="label">◎ Entry Zone</div>
+        <div class="box2">
+          <div class="box"><small>Min Entry</small><b>{signal['min_entry']}</b></div>
+          <div class="box"><small>Max Entry</small><b>{signal['max_entry']}</b></div>
+        </div>
+        <div class="label">Targets</div>
+        <div class="sl"><small>Stop Loss</small><br><b>{signal['stop_loss']}</b></div>
+        <div class="tp"><small>Take Profit 1</small><br><b>{signal['tp1']}</b></div>
+        <div class="tp"><small>Take Profit 2</small><br><b>{signal['tp2']}</b></div>
+        <div class="label">AI Analysis</div>
+        <p style="color:#444; line-height:1.5;">{signal['analysis']}</p>
+        <p style="text-align:center; color:#999; font-size:12px;">TULL • Refresh page for latest signal</p>
+      </div>
+    </body>
+    </html>
+    """
 
 if __name__ == "__main__":
-    threading.Thread(target=watchlist_loop, daemon=True).start()
-    port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=10000)
