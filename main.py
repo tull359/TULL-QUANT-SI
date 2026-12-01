@@ -23,6 +23,7 @@ def home():
     return f"""
     <html>
     <head><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TULL QUANT SI - Signal of the Day</title>
     <style>
       body {{ font-family: sans-serif; background: #f2f2f7; margin:0; padding:12px; }}
       .card {{ background: white; border-radius: 20px; padding: 18px; max-width: 420px; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.08); overflow:hidden; }}
@@ -46,10 +47,10 @@ def home():
     <body>
       <div class="card">
         <div class="top">
-          <h2>✨ Signal of the Day</h2>
+          <h2>✨ TULL QUANT SI</h2>
           <span class="conf">◉ {signal['confidence']}% Confidence</span>
         </div>
-        <p style="color:#666; font-size:13px;">Generated on {now} • AI Engine: TULL Assistant V1.0</p>
+        <p style="color:#666; font-size:13px;">Signal of the Day • Generated on {now} • AI Engine: TULL QUANT SI V1.0</p>
         <div class="pair-row">
           <div><small style="color:#666;">Pair</small><div class="pair">{signal['pair']}</div></div>
           <div class="buy">↗ {signal['direction']}</div>
@@ -65,7 +66,7 @@ def home():
         <div class="tp"><small>Take Profit 2</small><br><b>{signal['tp2']}</b></div>
         <div class="label">AI Analysis</div>
         <p style="color:#444; line-height:1.5;">{signal['analysis']}</p>
-        <p style="text-align:center; color:#999; font-size:12px;">TULL • Refresh page for latest signal</p>
+        <p style="text-align:center; color:#999; font-size:12px;">TULL QUANT SI • Refresh page for latest signal</p>
       </div>
     </body>
     </html>
