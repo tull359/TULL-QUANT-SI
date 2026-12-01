@@ -1,13 +1,10 @@
 from flask import Flask
 from datetime import datetime
-import random
 
 app = Flask(__name__)
 
 @app.route("/")
 def home():
-    # This is your Signal of the Day for XAUUSD
-    # Change these numbers when you want a new signal
     signal = {
         "pair": "XAUUSD",
         "direction": "BUY",
@@ -27,18 +24,19 @@ def home():
     <html>
     <head><meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
-      body {{ font-family: sans-serif; background: #f2f2f7; margin:0; padding:16px; }}
-      .card {{ background: white; border-radius: 20px; padding: 20px; max-width: 420px; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }}
-      .top {{ display:flex; justify-content:space-between; align-items:center; }}
-      .conf {{ background:#111; color:white; padding:6px 12px; border-radius:20px; font-size:13px; }}
+      body {{ font-family: sans-serif; background: #f2f2f7; margin:0; padding:12px; }}
+      .card {{ background: white; border-radius: 20px; padding: 18px; max-width: 420px; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.08); overflow:hidden; }}
+      .top {{ display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; }}
+      .top h2 {{ margin:0; font-size:20px; line-height:1.2; }}
+      .conf {{ background:#111; color:white; padding:6px 10px; border-radius:20px; font-size:12px; white-space:nowrap; }}
       .pair-row {{ display:flex; justify-content:space-between; align-items:center; margin-top:16px; }}
       .pair {{ font-size:28px; font-weight:800; }}
-      .buy {{ background:#dcfce7; color:{color}; padding:8px 16px; border-radius:20px; font-weight:800; }}
+      .buy {{ background:#dcfce7; color:{color}; padding:8px 14px; border-radius:20px; font-weight:800; }}
       .label {{ font-weight:700; margin-top:22px; }}
       .box2 {{ display:flex; gap:10px; margin-top:8px; }}
       .box {{ background:#f8f9fb; flex:1; padding:12px; border-radius:12px; }}
       .box small {{ color:#666; }}
-      .box b {{ font-size:16px; display:block; margin-top:4px; }}
+      .box b {{ font-size:15px; display:block; margin-top:4px; word-break:break-all; }}
       .sl {{ background:#fee2e2; padding:12px; border-radius:12px; margin-top:8px; }}
       .sl b {{ color:#dc2626; }}
       .tp {{ background:#dcfce7; padding:12px; border-radius:12px; margin-top:8px; }}
@@ -48,7 +46,7 @@ def home():
     <body>
       <div class="card">
         <div class="top">
-          <h2 style="margin:0;">✨ Signal of the Day</h2>
+          <h2>✨ Signal of the Day</h2>
           <span class="conf">◉ {signal['confidence']}% Confidence</span>
         </div>
         <p style="color:#666; font-size:13px;">Generated on {now} • AI Engine: TULL Assistant V1.0</p>
