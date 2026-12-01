@@ -1,76 +1,102 @@
 from flask import Flask
-from datetime import datetime
+import random, datetime
 
 app = Flask(__name__)
 
-@app.route("/")
-def home():
-    signal = {
-        "pair": "XAUUSD",
-        "direction": "BUY",
-        "confidence": 92,
-        "min_entry": "4170.50000",
-        "max_entry": "4172.97000",
-        "stop_loss": "4155.00000",
-        "tp1": "4201.50000",
-        "tp2": "4209.25000",
-        "analysis": "Broken resistance now acting as support. A BUY LIMIT order is placed below current price waiting for a retest of the zone."
+PAIRS = [
+    ("XAUUSD", "Gold", 4170.0, 2),
+    ("EURUSD", "Euro / Dollar", 1.0850, 5),
+    ("GBPUSD", "Pound / Dollar", 1.2700, 5),
+    ("USDJPY", "Dollar / Yen", 151.50, 2),
+    ("BTCUSD", "Bitcoin", 97500.0, 2),
+]
+
+def make_signal(pair, base, decimals):
+    today = datetime.date.today().strftime("%Y-%m-%d")
+    rng = random.Random(f"{today}-{pair}")
+    direction = rng.choice(["BUY", "SELL"])
+    conf = rng.randint(78, 95)
+    if direction == "BUY":
+        entry_min = base + rng.uniform(-2, 2)
+        entry_max = entry_min + abs(base * 0.0006)
+        sl = entry_min - abs(base * 0.0037)
+        tp1 = entry_max + abs(base * 0.007)
+        tp2 = entry_max + abs(base * 0.009)
+        analysis = "Broken resistance now acting as support. Waiting for retest."
+    else:
+        entry_max = base + rng.uniform(-2, 2)
+        entry_min = entry_max - abs(base * 0.0006)
+        sl = entry_max + abs(base * 0.0037)
+        tp1 = entry_min - abs(base * 0.007)
+        tp2 = entry_min - abs(base * 0.009)
+        analysis = "Broken support now acting as resistance. Waiting for retest."
+    f = f"{{:.{decimals}f}}"
+    return {
+        "pair": pair, "direction": direction, "conf": conf,
+        "min": f.format(entry_min), "max": f.format(entry_max),
+        "sl": f.format(sl), "tp1": f.format(tp1), "tp2": f.format(tp2),
+        "analysis": analysis
     }
 
-    now = datetime.now().strftime("%m/%d/%Y, %I:%M:%S %p")
-    color = "#22c55e" if signal["direction"] == "BUY" else "#ef4444"
-
-    return f"""
-    <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>TULL QUANT SI - Signal of the Day</title>
-    <style>
-      body {{ font-family: sans-serif; background: #f2f2f7; margin:0; padding:12px; }}
-      .card {{ background: white; border-radius: 20px; padding: 18px; max-width: 420px; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.08); overflow:hidden; }}
-      .top {{ display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; }}
-      .top h2 {{ margin:0; font-size:20px; line-height:1.2; }}
-      .conf {{ background:#111; color:white; padding:6px 10px; border-radius:20px; font-size:12px; white-space:nowrap; }}
-      .pair-row {{ display:flex; justify-content:space-between; align-items:center; margin-top:16px; }}
-      .pair {{ font-size:28px; font-weight:800; }}
-      .buy {{ background:#dcfce7; color:{color}; padding:8px 14px; border-radius:20px; font-weight:800; }}
-      .label {{ font-weight:700; margin-top:22px; }}
-      .box2 {{ display:flex; gap:10px; margin-top:8px; }}
-      .box {{ background:#f8f9fb; flex:1; padding:12px; border-radius:12px; }}
-      .box small {{ color:#666; }}
-      .box b {{ font-size:15px; display:block; margin-top:4px; word-break:break-all; }}
-      .sl {{ background:#fee2e2; padding:12px; border-radius:12px; margin-top:8px; }}
-      .sl b {{ color:#dc2626; }}
-      .tp {{ background:#dcfce7; padding:12px; border-radius:12px; margin-top:8px; }}
-      .tp b {{ color:#16a34a; }}
-    </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="top">
-          <h2>✨ TULL QUANT SI</h2>
-          <span class="conf">◉ {signal['confidence']}% Confidence</span>
+@app.route("/")
+def home():
+    now = datetime.datetime.now().strftime("%m/%d/%Y, %I:%M:%S %p")
+    cards = ""
+    for pair, name, base, dec in PAIRS:
+        s = make_signal(pair, base, dec)
+        is_buy = s["direction"] == "BUY"
+        badge_text = "#00C853" if is_buy else "#D32F2F"
+        arrow = "↗" if is_buy else "↘"
+        cards += f"""
+        <div class="card">
+          <div class="top">
+            <div><div class="pair">{s['pair']}</div><div class="sub">{name}</div></div>
+            <div class="badge" style="color:{badge_text}">{arrow} {s['direction']}</div>
+          </div>
+          <div class="conf"><div class="bar"><div class="fill" style="width:{s['conf']}%"></div></div><span>{s['conf']}%</span></div>
+          <div class="grid">
+            <div class="box"><label>ENTRY</label><b>{s['min']} - {s['max']}</b></div>
+            <div class="box"><label>STOP LOSS</label><b style="color:#D32F2F">{s['sl']}</b></div>
+            <div class="box"><label>TP1</label><b style="color:#2E7D32">{s['tp1']}</b></div>
+            <div class="box"><label>TP2</label><b style="color:#2E7D32">{s['tp2']}</b></div>
+          </div>
+          <p class="analysis">🧠 {s['analysis']}</p>
         </div>
-        <p style="color:#666; font-size:13px;">Signal of the Day • Generated on {now} • AI Engine: TULL QUANT SI V1.0</p>
-        <div class="pair-row">
-          <div><small style="color:#666;">Pair</small><div class="pair">{signal['pair']}</div></div>
-          <div class="buy">↗ {signal['direction']}</div>
-        </div>
-        <div class="label">◎ Entry Zone</div>
-        <div class="box2">
-          <div class="box"><small>Min Entry</small><b>{signal['min_entry']}</b></div>
-          <div class="box"><small>Max Entry</small><b>{signal['max_entry']}</b></div>
-        </div>
-        <div class="label">Targets</div>
-        <div class="sl"><small>Stop Loss</small><br><b>{signal['stop_loss']}</b></div>
-        <div class="tp"><small>Take Profit 1</small><br><b>{signal['tp1']}</b></div>
-        <div class="tp"><small>Take Profit 2</small><br><b>{signal['tp2']}</b></div>
-        <div class="label">AI Analysis</div>
-        <p style="color:#444; line-height:1.5;">{signal['analysis']}</p>
-        <p style="text-align:center; color:#999; font-size:12px;">TULL QUANT SI • Refresh page for latest signal</p>
-      </div>
-    </body>
-    </html>
-    """
+        """
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{{box-sizing:border-box}}
+body{{margin:0;background:#FFFFFF;color:#000;font-family:-apple-system,BlinkMacSystemFont,sans-serif}}
+.banner{{width:100%;display:block}}
+.header{{text-align:center;padding:18px;background:#000;color:#fff}}
+.header h1{{margin:0;font-size:28px;letter-spacing:1px}}
+.header p{{margin:6px 0 0;font-size:13px;color:#CCC}}
+.card{{background:#fff;border:1px solid #E0E0E0;box-shadow:0 4px 16px rgba(0,0,0,0.06);border-radius:20px;padding:18px;margin:14px;max-width:520px;margin-left:auto;margin-right:auto}}
+.top{{display:flex;justify-content:space-between;align-items:center}}
+.pair{{font-size:22px;font-weight:800}}
+.sub{{color:#777;font-size:12px}}
+.badge{{background:#000;padding:8px 16px;border-radius:20px;font-weight:800}}
+.conf{{display:flex;align-items:center;gap:10px;margin:14px 0}}
+.bar{{flex:1;height:8px;background:#EEE;border-radius:10px;overflow:hidden}}
+.fill{{height:100%;background:#000}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:10px}}
+.box{{background:#F5F5F5;padding:12px;border-radius:14px}}
+.box label{{display:block;color:#777;font-size:10px}}
+.box b{{font-size:14px;word-break:break-all}}
+.analysis{{color:#555;font-size:14px}}
+.footer{{text-align:center;color:#999;font-size:12px;padding:20px}}
+</style>
+</head>
+<body>
+<img class="banner" src="/static/banner.jpg">
+<div class="header"><h1>TULL QUANT SI</h1><p>Signal of the Day • {now} • AI Engine V2.0</p></div>
+{cards}
+<div class="footer">TULL QUANT SI • Not financial advice</div>
+</body>
+</html>"""
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
