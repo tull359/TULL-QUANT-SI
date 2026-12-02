@@ -31,7 +31,6 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 .mini b{font-size:16px;display:block;margin-top:4px}
 .btn{width:100%;background:#00ff88;color:#000;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
 .btn:active{transform:scale(.98)}
-.foot{margin-top:10px}
 .fbar{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:8px 0}
 .fbuy{background:#00ff88;color:#000;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
 .fsell{background:#ff4444;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
@@ -45,6 +44,7 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 <body>
 
 <div class="header">
+<img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" style="width:95px;height:95px;border-radius:50%;object-fit:cover;margin-bottom:8px;border:2px solid #00ff88">
 <div class="logo">TULL <span>QUANT SI</span></div>
 <div class="sub">ICT • ORDER FLOW • FOOTPRINT LEVEL • MODE B STRICT</div>
 </div>
@@ -117,8 +117,7 @@ async function checkSignal(){
     document.getElementById('signal').innerText=d.signal_display||d.signal;
     document.getElementById('ict').innerText=d.ict||'--';
     document.getElementById('orderflow').innerText=d.orderflow||'--';
-    // MODE badge - SNIPER or SCALP from d.type
-    let modeTxt = '--';
+    let modeTxt='--';
     if(d.type && d.type.includes('SNIPER')) modeTxt='SNIPER';
     else if(d.type && d.type.includes('SCALP')) modeTxt='SCALP';
     else if(d.type) modeTxt=d.type;
@@ -126,11 +125,10 @@ async function checkSignal(){
     document.getElementById('biasBadge').innerText=d.bias||'WAIT';
     document.getElementById('biasBadge').className='badge '+(d.bias&&d.bias.includes('BULL')?'bull':d.bias&&d.bias.includes('BEAR')?'bear':'wait');
     document.getElementById('signalBadge').innerText=d.signal||'WAIT';
-    const isClean = (d.signal && d.signal.includes('CLEAN'));
+    const isClean=(d.signal && d.signal.includes('CLEAN'));
     document.getElementById('signalBadge').className='badge '+(isClean ? (d.bias&&d.bias.includes('BEAR')?'bear':'bull') : 'wait');
     document.getElementById('conf').innerText='CONF: '+(d.conf||0)+'%';
     document.getElementById('trigger').innerText=d.trigger_display||d.trigger||'--';
-    // Entry Level - NOT zone
     document.getElementById('entryBig').innerHTML='<span>FOOTPRINT ENTRY LEVEL</span>'+(d.entry_level||'-- WAIT FOR LEVEL --');
     document.getElementById('entry').innerText=(d.min_entry&&d.max_entry)?d.min_entry+' - '+d.max_entry:'--';
     document.getElementById('sl').innerText=d.sl||'--';
