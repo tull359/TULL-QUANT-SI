@@ -1,6 +1,4 @@
-# TULL QUANT SI - trigger_tables.py V4
-# 6 PAIRS incl BTCUSD - REAL 1:2 / 1:3 LEVELS - NO HARDCODED 1.0
-
+# TULL QUANT SI - trigger_tables.py V4.4 FINAL
 PAIRS = ["XAUUSD", "GBPUSD", "EURUSD", "GBPJPY", "EURJPY", "BTCUSD"]
 
 PAIR_INFO = {
@@ -19,27 +17,23 @@ def get_levels(pair, price, signal):
     info = PAIR_INFO[pair]
     dec = info["decimals"]
     sl_dist = info["sl"]
-    tp1_dist = info["tp1"]  # = SL x 2 = 1:2
-    tp2_dist = info["tp2"]  # = SL x 3 = 1:3
-    # Entry zone = small buffer = 20% of SL, not hardcoded 1.0
+    tp1_dist = info["tp1"]
+    tp2_dist = info["tp2"]
     buf = round(sl_dist * 0.2, dec)
-
     if signal == "BUY":
-        entry_mid = price
         return {
-            "min_entry": round(entry_mid - buf, dec),
-            "max_entry": round(entry_mid + buf, dec),
-            "sl": round(entry_mid - sl_dist, dec),
-            "tp1": round(entry_mid + tp1_dist, dec),
-            "tp2": round(entry_mid + tp2_dist, dec),
+            "min_entry": round(price - buf, dec),
+            "max_entry": round(price + buf, dec),
+            "sl": round(price - sl_dist, dec),
+            "tp1": round(price + tp1_dist, dec),
+            "tp2": round(price + tp2_dist, dec),
         }
     if signal == "SELL":
-        entry_mid = price
         return {
-            "min_entry": round(entry_mid - buf, dec),
-            "max_entry": round(entry_mid + buf, dec),
-            "sl": round(entry_mid + sl_dist, dec),
-            "tp1": round(entry_mid - tp1_dist, dec),
-            "tp2": round(entry_mid - tp2_dist, dec),
+            "min_entry": round(price - buf, dec),
+            "max_entry": round(price + buf, dec),
+            "sl": round(price + sl_dist, dec),
+            "tp1": round(price - tp1_dist, dec),
+            "tp2": round(price - tp2_dist, dec),
         }
     return {"min_entry": None, "max_entry": None, "sl": None, "tp1": None, "tp2": None}
