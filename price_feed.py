@@ -1,4 +1,4 @@
-# TULL QUANT SI - price_feed.py V4.4 FINAL - FIX: No fake old price, 2 Binance URLs
+# TULL QUANT SI - price_feed.py - VISION FIRST FOR ALL PAIRS + LIVE 5s
 import requests
 from trigger_tables import PAIR_INFO
 
@@ -23,10 +23,11 @@ MAPPING = {
 _cache = {}
 
 def get_binance_price(symbol):
-    for base in ["https://api.binance.com", "https://data-api.binance.vision"]:
+    # VISION FIRST FOR ALL PAIRS - api.binance.com is blocked on Render
+    for base in ["https://data-api.binance.vision", "https://api.binance.com"]:
         try:
             r = requests.get(f"{base}/api/v3/ticker/price?symbol={symbol}", timeout=5).json()
-            if "price" in r:
+            if isinstance(r, dict) and "price" in r:
                 return float(r["price"])
         except:
             continue
