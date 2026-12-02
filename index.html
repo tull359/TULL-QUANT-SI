@@ -26,9 +26,6 @@ body{background:#f2f2f2;color:#111;padding:12px;padding-bottom:40px}
 .mini b{font-size:14px;display:block;margin-top:4px;color:#111}
 .btn{width:100%;background:#111;color:#fff;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
 .btn:active{transform:scale(.98)}
-.fbar{display:flex;height:26px;border-radius:8px;overflow:hidden;margin:8px 0}
-.fbuy{background:#00b96f;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px}
-.fsell{background:#ff4444;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px}
 .levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .levelBox{background:#f5f5f5;border-radius:12px;padding:10px}
 .levelBox small{color:#888;font-size:11px;font-weight:700}
@@ -43,8 +40,6 @@ body{background:#f2f2f2;color:#111;padding:12px;padding-bottom:40px}
 </style>
 </head>
 <body>
-
-<!-- 🔒 LOCK SCREEN - SHOWS FIRST -->
 <div id="lockScreen" style="position:fixed;inset:0;background:#111;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center">
   <img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" style="width:90px;height:90px;border-radius:50%;object-fit:cover;border:3px solid #00b96f;margin-bottom:15px">
   <div style="color:white;font-size:26px;font-weight:900;letter-spacing:2px">TULL <span style="color:#00b96f">QUANT SI</span></div>
@@ -54,44 +49,24 @@ body{background:#f2f2f2;color:#111;padding:12px;padding-bottom:40px}
   <p id="codeError" style="color:#ff4444;font-size:13px;margin-top:10px;min-height:18px"></p>
   <p style="color:#666;font-size:12px;margin-top:15px">Don't have a code? WhatsApp Tull to get verified.</p>
 </div>
-
 <div class="header">
 <img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" style="width:85px;height:85px;border-radius:50%;object-fit:cover;margin-bottom:6px;border:2px solid #00b96f">
 <div class="logo">TULL <span>QUANT SI</span></div>
-<div class="sub">ICT • ORDER FLOW • FOOTPRINT LEVEL • MODE B STRICT</div>
+<div class="sub">ICT ANALYSE • SMC ENTER • ChoCH + FVG 50% + OB</div>
 </div>
-
 <div id="allPairs"></div>
-
 <button class="btn" onclick="loadAll()">CHECK ALL SIGNALS NOW ⚡</button>
-
 <script>
 const ORDER = ['XAUUSD','GBPUSD','EURUSD','GBPJPY','EURJPY','USDJPY','BTCUSD'];
 const NAMES = {'XAUUSD':'XAUUSD • Gold','GBPUSD':'GBPUSD','EURUSD':'EURUSD','GBPJPY':'GBPJPY','EURJPY':'EURJPY','USDJPY':'USDJPY','BTCUSD':'BTCUSD'};
-
-// 🔑 YOUR CODE - ONE CODE FOR EVERYONE
 const MY_CODE = "TULL2026";
-
 function checkCode(){
   const val = document.getElementById('codeInput').value.trim();
-  if(val === MY_CODE){
-    localStorage.setItem('tull_access','yes');
-    document.getElementById('lockScreen').style.display = 'none';
-    loadAll();
-  } else {
-    document.getElementById('codeError').innerText = '❌ Wrong code. Ask Tull for access.';
-  }
+  if(val === MY_CODE){ localStorage.setItem('tull_access','yes'); document.getElementById('lockScreen').style.display = 'none'; loadAll(); }
+  else { document.getElementById('codeError').innerText = '❌ Wrong code. Ask Tull for access.'; }
 }
-// Enter key also works
 document.getElementById('codeInput').addEventListener('keypress', function(e){ if(e.key === 'Enter') checkCode(); });
-
-// If already unlocked before, don't ask again
-if(localStorage.getItem('tull_access') === 'yes'){
-  document.getElementById('lockScreen').style.display = 'none';
-}
-
-let firstLoad = true;
-
+if(localStorage.getItem('tull_access') === 'yes'){ document.getElementById('lockScreen').style.display = 'none'; }
 function buildCards(){
   let html = '';
   ORDER.forEach(pair => {
@@ -106,21 +81,20 @@ function buildCards(){
       </div>
       <div class="row" style="margin-top:12px"><div class="confBar"><div class="confFill" id="confFill-${pair}" style="width:0%"></div></div><span style="font-weight:800" id="conf-${pair}">CONF: 0%</span></div>
       <div class="grid">
-        <div class="mini"><small>BIAS</small><b id="bias-${pair}">Checking...</b></div>
-        <div class="mini"><small>SIGNAL</small><b id="signal-${pair}">Checking...</b></div>
-        <div class="mini"><small>ICT SWEEP + OB</small><b style="font-size:12px" id="ict-${pair}">Checking...</b></div>
-        <div class="mini"><small>ORDER FLOW</small><b style="font-size:12px" id="orderflow-${pair}">Checking...</b></div>
+        <div class="mini"><small>BIAS (ICT)</small><b id="bias-${pair}">Checking...</b></div>
+        <div class="mini"><small>SIGNAL (SMC)</small><b id="signal-${pair}">Checking...</b></div>
+        <div class="mini"><small>ICT BIAS + SWEEP + OB</small><b style="font-size:12px" id="ict-${pair}">Checking...</b></div>
+        <div class="mini"><small>SMC ChoCH + FVG + OB SCORE</small><b style="font-size:12px" id="smc-${pair}">Checking...</b></div>
+        <div class="mini"><small>ChoCH</small><b style="font-size:12px" id="choch-${pair}">Checking...</b></div>
+        <div class="mini"><small>FVG 50%</small><b style="font-size:12px" id="fvg-${pair}">Checking...</b></div>
       </div>
-      <h3 style="margin:12px 0 8px;font-size:14px">📊 Footprint • Order Flow</h3>
-      <div class="fbar"><div class="fbuy" id="buy-${pair}" style="width:50%">BUY 50%</div><div class="fsell" id="sell-${pair}" style="width:50%">SELL 50%</div></div>
-      <div class="row" style="font-size:12px;color:#888"><span>Delta: <b style="color:#111" id="delta-${pair}">0</b></span><span>CVD: <b style="color:#111" id="cvd-${pair}">0</b></span><span>Imb: <b style="color:#111" id="imb-${pair}">1.0</b></span></div>
-      <h3 style="margin:12px 0 8px;font-size:14px">🎯 Entry / SL / TP — FOOTPRINT LEVEL</h3>
-      <div class="entryBig"><span>FOOTPRINT ENTRY LEVEL</span><span id="entry-${pair}" style="font-size:18px">-- WAIT FOR LEVEL --</span></div>
+      <h3 style="margin:12px 0 8px;font-size:14px">🎯 Entry / SL / TP — SMC OB LEVEL</h3>
+      <div class="entryBig"><span>SMC ENTRY — FVG 50% / OB</span><span id="entry-${pair}" style="font-size:18px">-- WAIT FOR LEVEL --</span></div>
       <div class="levels">
-        <div class="levelBox"><small>OB / ZONE (Bias Only)</small><b id="zone-${pair}">--</b></div>
-        <div class="levelBox"><small>STOP LOSS</small><b class="red" id="sl-${pair}">--</b></div>
-        <div class="levelBox"><small>TAKE PROFIT 1</small><b class="green" id="tp1-${pair}">--</b></div>
-        <div class="levelBox"><small>TAKE PROFIT 2</small><b class="green" id="tp2-${pair}">--</b></div>
+        <div class="levelBox"><small>OB / POI ZONE</small><b id="zone-${pair}">--</b></div>
+        <div class="levelBox"><small>STOP LOSS (Below POI)</small><b class="red" id="sl-${pair}">--</b></div>
+        <div class="levelBox"><small>TAKE PROFIT 1 (1:2)</small><b class="green" id="tp1-${pair}">--</b></div>
+        <div class="levelBox"><small>TAKE PROFIT 2 (1:3)</small><b class="green" id="tp2-${pair}">--</b></div>
       </div>
       <div style="font-size:12px;color:#888;margin-top:10px">Trigger: <b style="color:#111" id="trigger-${pair}">--</b></div>
       <div class="reason" id="reason-${pair}">Checking pair...</div>
@@ -129,9 +103,7 @@ function buildCards(){
   document.getElementById('allPairs').innerHTML = html;
 }
 buildCards();
-
 async function loadAll(){
-  // 🔒 Don't load signals if not unlocked
   if(localStorage.getItem('tull_access') !== 'yes') return;
   try{
     const r = await fetch('/api/all');
@@ -140,9 +112,7 @@ async function loadAll(){
       const d = all[pair] || {};
       const price = d.price || 0;
       const conf = d.conf || 0;
-      const buy = (d.footprint && d.footprint.buy_pct) || 50;
-      const sell = (d.footprint && d.footprint.sell_pct) || 50;
-      const modeTxt = d.type && d.type.includes('SNIPER') ? 'SNIPER' : d.type && d.type.includes('SCALP') ? 'SCALP' : (d.type || '--');
+      const modeTxt = d.type && d.type.includes('LONG') ? 'LONG' : d.type && d.type.includes('MINOR') ? 'MINOR' : (d.type || '--');
       document.getElementById(`price-${pair}`).innerText = price ? price.toLocaleString() : '--';
       document.getElementById(`time-${pair}`).innerText = 'Updated ' + new Date().toLocaleTimeString();
       document.getElementById(`mode-${pair}`).innerText = modeTxt;
@@ -153,14 +123,9 @@ async function loadAll(){
       document.getElementById(`bias-${pair}`).innerText = d.bias_display || d.bias || '--';
       document.getElementById(`signal-${pair}`).innerText = d.signal_display || d.signal || '--';
       document.getElementById(`ict-${pair}`).innerText = d.ict || '--';
-      document.getElementById(`orderflow-${pair}`).innerText = d.orderflow || '--';
-      document.getElementById(`buy-${pair}`).innerText = 'BUY ' + buy + '%';
-      document.getElementById(`buy-${pair}`).style.width = buy + '%';
-      document.getElementById(`sell-${pair}`).innerText = 'SELL ' + sell + '%';
-      document.getElementById(`sell-${pair}`).style.width = sell + '%';
-      document.getElementById(`delta-${pair}`).innerText = d.delta || '0';
-      document.getElementById(`cvd-${pair}`).innerText = d.cvd || '0';
-      document.getElementById(`imb-${pair}`).innerText = d.imb || '1.0';
+      document.getElementById(`smc-${pair}`).innerText = d.smc || '--';
+      document.getElementById(`choch-${pair}`).innerText = d.choch || '--';
+      document.getElementById(`fvg-${pair}`).innerText = d.fvg || '--';
       document.getElementById(`entry-${pair}`).innerText = d.entry_level || '-- WAIT FOR LEVEL --';
       document.getElementById(`zone-${pair}`).innerText = (d.min_entry && d.max_entry) ? d.min_entry + ' - ' + d.max_entry : '--';
       document.getElementById(`sl-${pair}`).innerText = d.sl || '--';
@@ -169,7 +134,6 @@ async function loadAll(){
       document.getElementById(`trigger-${pair}`).innerText = d.trigger_display || d.trigger || '--';
       document.getElementById(`reason-${pair}`).innerText = d.reason || '';
     });
-    firstLoad = false;
   }catch(e){ console.log(e); }
 }
 loadAll();
