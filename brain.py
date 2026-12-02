@@ -1,8 +1,8 @@
-# TULL QUANT SI - brain.py - FIXED V2 - SIGNALS WITHOUT FOOTPRINT
-# RULE: Sweep + OB = SIGNAL ALWAYS. Footprint only boosts confidence, never blocks.
+# TULL QUANT SI - brain.py - ICT + SMC V3 - PURE ICT + SMC BIBLE
+# ICT ANALYSE: D1 Bias > H4 Sweep > H1 OB / H4 Bias > H1 Sweep > M15 OB
+# SMC ENTER: ChoCH (close) + FVG 50% + OB Score (BOS xxx, Momentum xxx, Liquidity xxx, Imbalance xx, Sweep xx, Inducement x)
 import requests
 from price_feed import get_price
-from orderflow import get_wall_and_footprint_level, get_orderflow_summary
 
 PAIR_INFO = {
     "XAUUSD": {"pip": 0.1, "decimals": 2},
@@ -13,26 +13,8 @@ PAIR_INFO = {
     "USDJPY": {"pip": 0.01, "decimals": 3},
     "BTCUSD": {"pip": 1.0, "decimals": 2},
 }
-
-YAHOO_MAP = {
-    "XAUUSD": "GC=F",
-    "GBPUSD": "GBPUSD=X",
-    "EURUSD": "EURUSD=X",
-    "GBPJPY": "GBPJPY=X",
-    "EURJPY": "EURJPY=X",
-    "USDJPY": "USDJPY=X",
-    "BTCUSD": "BTC-USD",
-}
-
-YAHOO_FALLBACK = {
-    "XAUUSD": ["GC=F", "XAUUSD=X", "PAXG-USD"],
-    "BTCUSD": ["BTC-USD"],
-    "GBPUSD": ["GBPUSD=X"],
-    "EURUSD": ["EURUSD=X"],
-    "GBPJPY": ["GBPJPY=X"],
-    "EURJPY": ["EURJPY=X"],
-    "USDJPY": ["USDJPY=X"],
-}
+YAHOO_MAP = {"XAUUSD": "GC=F", "GBPUSD": "GBPUSD=X", "EURUSD": "EURUSD=X", "GBPJPY": "GBPJPY=X", "EURJPY": "EURJPY=X", "USDJPY": "USDJPY=X", "BTCUSD": "BTC-USD"}
+YAHOO_FALLBACK = {"XAUUSD": ["GC=F", "XAUUSD=X", "PAXG-USD"], "BTCUSD": ["BTC-USD"], "GBPUSD": ["GBPUSD=X"], "EURUSD": ["EURUSD=X"], "GBPJPY": ["GBPJPY=X"], "EURJPY": ["EURJPY=X"], "USDJPY": ["USDJPY=X"]}
 
 def get_klines(pair, interval, limit=50):
     syms = YAHOO_FALLBACK.get(pair, [YAHOO_MAP[pair]])
@@ -57,6 +39,25 @@ def get_klines(pair, interval, limit=50):
             continue
     return []
 
+def get_bias(candles):
+    if len(candles) < 3:
+        return None, "No candles"
+    last = candles[-1]
+    prev = candles[-2]
+    if last["close"] > last["open"] and last["close"] > prev["close"]:
+        return 1, "Bullish Bias"
+    if last["close"] < last["open"] and last["close"] < prev["close"]:
+        return -1, "Bearish Bias"
+    if prev["close"] < prev["open"] and last["close"] > last["open"] and last["close"] > prev["open"]:
+        return 1, "Bullish Reversal"
+    if prev["close"] > prev["open"] and last["close"] < last["open"] and last["close"] < prev["open"]:
+        return -1, "Bearish Reversal"
+    if candles[-1]["close"] > candles[-3]["close"] and candles[-1]["close"] > candles[-1]["open"]:
+        return 1, "Bullish Bias (trend)"
+    if candles[-1]["close"] < candles[-3]["close"] and candles[-1]["close"] < candles[-1]["open"]:
+        return -1, "Bearish Bias (trend)"
+    return None, "Consolidation - No clear bias"
+
 def detect_sweep(candles, lookback=20):
     if len(candles) < lookback + 2:
         return None
@@ -64,12 +65,42 @@ def detect_sweep(candles, lookback=20):
     prev_low = min(c["low"] for c in candles[-lookback-1:-1])
     last = candles[-1]
     if last["high"] > prev_high and last["close"] < prev_high:
-        return {"type": "SWEEP_HIGH", "direction": -1, "swept_level": prev_high, "sweep_high": last["high"]}
+        return {"type": "SWEEP_HIGH", "direction": -1, "swept_level": prev_high}
     if last["low"] < prev_low and last["close"] > prev_low:
-        return {"type": "SWEEP_LOW", "direction": 1, "swept_level": prev_low, "sweep_low": last["low"]}
+        return {"type": "SWEEP_LOW", "direction": 1, "swept_level": prev_low}
+    return None
+
+def detect_choch(candles, direction):
+    # SMC BIBLE p69: ChoCH must be candle CLOSE, sweep can be wick only
+    if len(candles) < 5:
+        return False, "No ChoCH - not enough candles"
+    last = candles[-1]
+    prev_high = max(c["high"] for c in candles[-5:-1])
+    prev_low = min(c["low"] for c in candles[-5:-1])
+    if direction == 1 and last["close"] > prev_high:
+        return True, f"ChoCH Bullish - Close above {prev_high:.2f}"
+    if direction == -1 and last["close"] < prev_low:
+        return True, f"ChoCH Bearish - Close below {prev_low:.2f}"
+    return False, f"No ChoCH yet - need close above {prev_high:.2f} / below {prev_low:.2f}"
+
+def detect_fvg(candles, direction):
+    # SMC BIBLE p78-80: FVG = Imbalance, Entry at 50% of FVG
+    if len(candles) < 3:
+        return None
+    # Last 3 candles: FVG = gap between candle[-3] high/low and candle[-1] low/high
+    c1, c2, c3 = candles[-3], candles[-2], candles[-1]
+    if direction == 1 and c1["high"] < c3["low"]:
+        gap_low, gap_high = c1["high"], c3["low"]
+        mid = (gap_low + gap_high) / 2
+        return {"fvg_low": gap_low, "fvg_high": gap_high, "fvg_50": mid, "note": f"FVG Bullish {gap_low:.2f}-{gap_high:.2f} 50% {mid:.2f}"}
+    if direction == -1 and c1["low"] > c3["high"]:
+        gap_high, gap_low = c1["low"], c3["high"]
+        mid = (gap_low + gap_high) / 2
+        return {"fvg_low": gap_low, "fvg_high": gap_high, "fvg_50": mid, "note": f"FVG Bearish {gap_low:.2f}-{gap_high:.2f} 50% {mid:.2f}"}
     return None
 
 def find_order_block(candles, direction):
+    # SMC BIBLE p42: OB = last candle before bump/drop, most refined SND
     if len(candles) < 5:
         return None
     for i in range(len(candles)-1, 1, -1):
@@ -83,107 +114,104 @@ def find_order_block(candles, direction):
             is_disp = True
         if is_disp:
             ob = candles[i-1]
-            zone_low = min(ob["low"], c["low"])
-            zone_high = max(ob["high"], c["high"])
-            return {"ob_low": zone_low, "ob_high": zone_high, "ob_candle": ob, "disp_candle": c}
+            return {"ob_low": min(ob["low"], c["low"]), "ob_high": max(ob["high"], c["high"]), "ob_candle": ob, "disp_candle": c, "has_momentum": True}
     last3 = candles[-3:]
-    return {"ob_low": min(c["low"] for c in last3), "ob_high": max(c["high"] for c in last3), "ob_candle": last3[0], "disp_candle": last3[-1]}
+    return {"ob_low": min(c["low"] for c in last3), "ob_high": max(c["high"] for c in last3), "ob_candle": last3[0], "disp_candle": last3[-1], "has_momentum": False}
+
+def score_ob(ob, fvg, choch_ok, sweep):
+    # SMC BIBLE p55 Zone Selection: BOS xxx, Momentum xxx, Liquidity xxx, Imbalance xx, Sweep xx, Inducement x
+    score = 0
+    details = []
+    if choch_ok:
+        score += 3
+        details.append("BOS/ChoCH +3")
+    if ob.get("has_momentum"):
+        score += 3
+        details.append("Momentum +3")
+    if sweep:
+        score += 3
+        details.append("Liquidity Sweep +3")
+    if fvg:
+        score += 2
+        details.append("Imbalance/FVG +2")
+    # Inducement: price swept then returned = 1 (we count sweep as partial inducement signal)
+    if sweep and choch_ok:
+        score += 1
+        details.append("Inducement +1")
+    return score, " | ".join(details)
 
 def analyze(pair):
     price = get_price(pair)
     info = PAIR_INFO.get(pair, {"pip": 0.0001, "decimals": 5})
     pip = info["pip"]
     decimals = info["decimals"]
-    flow_sum = get_orderflow_summary(pair)
-
     if not price or price == 0:
-        return {"pair": pair, "price": 0, "bias": "WAIT", "bias_display": "Waiting Price", "signal": "WAIT", "signal_display": "WAIT", "type": "NO PRICE", "trigger": "--", "trigger_display": "--", "reason": "No price", "conf": 0, "step": "WAIT FOR PRICE", "ict": "No price", "msnr": "--", "msnr_display": "--", "orderflow": "Not checked", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
-
+        return {"pair": pair, "price": 0, "bias": "WAIT", "bias_display": "Waiting Price", "signal": "WAIT", "signal_display": "WAIT", "type": "NO PRICE", "trigger": "--", "trigger_display": "--", "reason": "No price", "conf": 0, "step": "WAIT FOR PRICE", "ict": "No price", "smc": "No price", "choch": "--", "fvg": "--", "ob_score": 0, "msnr": "--", "msnr_display": "--", "orderflow": "ICT+SMC - No Orderflow", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
     daily = get_klines(pair, "1d", 30)
     h4 = get_klines(pair, "4h", 30)
     h1 = get_klines(pair, "1h", 30)
     m15 = get_klines(pair, "15m", 50)
+    m5 = get_klines(pair, "5m", 50)
     if not daily or not h4 or not m15:
-        return {"pair": pair, "price": price, "bias": "WAIT", "bias_display": "Waiting Candles", "signal": "WAIT", "signal_display": "WAIT", "type": "NO DATA", "trigger": "--", "trigger_display": "--", "reason": "Waiting Daily/H4/15m candles", "conf": 0, "step": "WAIT FOR DATA", "ict": "Waiting candles", "msnr": "--", "msnr_display": "--", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}%", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
-
-    sniper_sweep = detect_sweep(daily) or detect_sweep(h4)
-    scalp_sweep = detect_sweep(h1) or detect_sweep(m15)
-
-    sweep = None
-    mode = None
-    if sniper_sweep:
-        sweep = sniper_sweep
-        mode = "SNIPER"
-    elif scalp_sweep:
-        sweep = scalp_sweep
-        mode = "SCALP"
-    
-    if not sweep:
-        h4_high = max(c['high'] for c in h4)
-        h4_low = min(c['low'] for c in h4)
-        return {"pair": pair, "price": price, "bias": "WAIT - No Sweep", "bias_display": "Wait Sweep", "signal": "WAIT", "signal_display": "WAIT", "type": "WAITING", "trigger": "--", "trigger_display": "--", "reason": f"No sweep yet. Price {price} | Flow Buy {flow_sum['buy_pct']}%", "conf": 0, "step": "WAIT FOR LIQUIDITY SWEEP", "ict": "No Sweep - Daily/H4/1H/15m", "msnr": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "msnr_display": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}% Imb {flow_sum['imb']}", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
-
-    direction = sweep["direction"]
-    bias = "BULLISH" if direction == 1 else "BEARISH"
-
-    ob = find_order_block(m15 if mode == "SCALP" else h4, direction)
-    zone_low = round(ob["ob_low"], decimals)
-    zone_high = round(ob["ob_high"], decimals)
-
-    foot_level = None
-    try:
-        foot_level = get_wall_and_footprint_level(pair, zone_low, zone_high, direction, decimals)
-    except Exception as e:
-        print(f"Footprint skip {pair}: {e}", flush=True)
-        foot_level = None
-
-    if foot_level and foot_level.get("entry_level"):
-        entry = foot_level["entry_level"]
-        fp_buy = foot_level.get("buy_pct", flow_sum["buy_pct"])
-        fp_sell = foot_level.get("sell_pct", flow_sum["sell_pct"])
-        fp_imb = foot_level.get("imb", flow_sum["imb"])
-        fp_delta = foot_level.get("delta", flow_sum["delta"])
-        fp_wall_qty = foot_level.get("wall_qty", 0)
-        fp_wall_price = foot_level.get("wall_price", None)
-        fp_confirmed = foot_level.get("wall_confirmed", False)
-        fp_note = f"FOOTPRINT ENTRY {entry} | Wall {fp_wall_qty} at {fp_wall_price} | Delta {fp_delta} | Buy {fp_buy}% Sell {fp_sell}% Imb {fp_imb}"
-    else:
-        entry = round((zone_low + zone_high) / 2, decimals)
-        fp_buy = flow_sum["buy_pct"]
-        fp_sell = flow_sum["sell_pct"]
-        fp_imb = flow_sum["imb"]
-        fp_delta = flow_sum["delta"]
-        fp_wall_qty = 0
-        fp_wall_price = None
-        fp_confirmed = False
-        fp_note = f"ICT ONLY (No Footprint Wall) | OB Entry {entry} | Flow Buy {fp_buy}% Sell {fp_sell}% Imb {fp_imb}"
-
-    if direction == 1:
-        sl = round(entry - 30 * pip, decimals)
-        tp1 = round(entry + 40 * pip, decimals)
-        tp2 = round(entry + 80 * pip, decimals)
-    else:
-        sl = round(entry + 30 * pip, decimals)
-        tp1 = round(entry - 40 * pip, decimals)
-        tp2 = round(entry - 80 * pip, decimals)
-
-    is_clean = False
-    if direction == 1 and fp_buy >= 55 and fp_imb >= 1.4:
-        is_clean = True
-    if direction == -1 and fp_sell >= 55 and fp_imb >= 1.4:
-        is_clean = True
-
-    if is_clean:
-        signal = "CLEAN ENTER"
-        conf = 88 if fp_confirmed else 78
-        reason = f"{mode} {sweep['type']} at {sweep['swept_level']} | OB {zone_low}-{zone_high} | {fp_note}"
-    elif foot_level:
-        signal = "ICT ENTER"
-        conf = 70
-        reason = f"{mode} {sweep['type']} at {sweep['swept_level']} | OB {zone_low}-{zone_high} | Footprint weak but ICT valid | {fp_note} - need 55%+ and Imb 1.4+ for CLEAN"
-    else:
-        signal = "ICT ENTER"
-        conf = 65
-        reason = f"{mode} {sweep['type']} at {sweep['swept_level']} | OB {zone_low}-{zone_high} | {fp_note} | Signal valid without Footprint"
-
-    return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": f"{mode} ICT + FOOTPRINT" if foot_level else f"{mode} ICT ONLY", "trigger": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "reason": reason, "conf": conf, "step": signal, "ict": f"{mode} {sweep['type']} | OB {zone_low}-{zone_high} | Hidden Zone", "msnr": f"OB {zone_low}-{zone_high} | Entry Level {entry}", "msnr_display": f"OB {zone_low}-{zone_high} | Entry {entry}", "orderflow": fp_note, "orderflow_status": "BULLISH" if direction==1 else "BEARISH", "delta": str(fp_delta), "cvd": str(fp_delta), "imb": str(fp_imb), "footprint": foot_level if foot_level else flow_sum, "min_entry": zone_low, "max_entry": zone_high, "entry_level": entry, "sl": sl, "tp1": tp1, "tp2": tp2}
+        return {"pair": pair, "price": price, "bias": "WAIT", "bias_display": "Waiting Candles", "signal": "WAIT", "signal_display": "WAIT", "type": "NO DATA", "trigger": "--", "trigger_display": "--", "reason": "Waiting Daily/H4/15m candles", "conf": 0, "step": "WAIT FOR DATA", "ict": "Waiting candles", "smc": "Waiting candles", "choch": "--", "fvg": "--", "ob_score": 0, "msnr": "--", "msnr_display": "--", "orderflow": "ICT+SMC", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+    d1_bias, d1_label = get_bias(daily)
+    h4_bias, h4_label = get_bias(h4)
+    def build(mode, bias_dir, bias_label, sweep, ob_candles, exec_candles, exec_label):
+        direction = bias_dir
+        bias = "BULLISH" if direction == 1 else "BEARISH"
+        ob = find_order_block(ob_candles, direction)
+        zone_low = round(ob["ob_low"], decimals)
+        zone_high = round(ob["ob_high"], decimals)
+        choch_ok, choch_note = detect_choch(exec_candles, direction)
+        fvg = detect_fvg(exec_candles, direction)
+        fvg_note = fvg["note"] if fvg else "No FVG yet"
+        # SMC Entry: FVG 50% if exists, else OB mid - per book p80
+        if fvg:
+            entry = round(fvg["fvg_50"], decimals)
+        else:
+            entry = round((zone_low + zone_high) / 2, decimals)
+        ob_score, ob_details = score_ob(ob, fvg, choch_ok, sweep)
+        # SMC SL: Below/Above POI - per book p80, not fixed pips
+        if direction == 1:
+            sl = round(zone_low - 10 * pip, decimals)
+            risk = max(entry - sl, pip)
+            tp1 = round(entry + risk * 2, decimals)
+            tp2 = round(entry + risk * 3, decimals)
+        else:
+            sl = round(zone_high + 10 * pip, decimals)
+            risk = max(sl - entry, pip)
+            tp1 = round(entry - risk * 2, decimals)
+            tp2 = round(entry - risk * 3, decimals)
+        if choch_ok and ob_score >= 6:
+            signal = "SMC ENTER"
+            conf = 82 if fvg else 76
+            reason = f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high} Score {ob_score}/12 [{ob_details}] | {exec_label} {choch_note} | {fvg_note} | Entry FVG 50% {entry}"
+        elif choch_ok:
+            signal = "SMC ENTER"
+            conf = 68
+            reason = f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high} Score {ob_score}/12 | {choch_note} | {fvg_note}"
+        else:
+            signal = "WAIT - ChoCH"
+            conf = 55
+            reason = f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high} Score {ob_score}/12 | Waiting {exec_label} ChoCH | {fvg_note}"
+        return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": f"{mode} ICT+SMC", "trigger": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "reason": reason, "conf": conf, "step": signal, "ict": f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high}", "smc": f"Score {ob_score}/12 | {choch_note} | {fvg_note}", "choch": choch_note, "fvg": fvg_note, "ob_score": ob_score, "msnr": f"OB {zone_low}-{zone_high} | Entry {entry}", "msnr_display": f"OB {zone_low}-{zone_high} | Entry {entry}", "orderflow": "ICT+SMC - No Orderflow", "orderflow_status": "BULLISH" if direction==1 else "BEARISH", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": zone_low, "max_entry": zone_high, "entry_level": entry, "sl": sl, "tp1": tp1, "tp2": tp2}
+    long_setup = None
+    minor_setup = None
+    if d1_bias is not None:
+        s = detect_sweep(h4)
+        if s and s["direction"] == d1_bias:
+            long_setup = build("LONG D1>H4>H1>M15", d1_bias, f"D1 {d1_label}", s, h1, m15, "M15")
+    if h4_bias is not None:
+        s = detect_sweep(h1)
+        if s and s["direction"] == h4_bias:
+            minor_setup = build("MINOR H4>H1>M15>M5", h4_bias, f"H4 {h4_label}", s, m15, m5, "M5")
+    for res in [long_setup, minor_setup]:
+        if res and res["signal"] == "SMC ENTER":
+            return res
+    if long_setup:
+        return long_setup
+    if minor_setup:
+        return minor_setup
+    h4_high = max(c['high'] for c in h4)
+    h4_low = min(c['low'] for c in h4)
+    return {"pair": pair, "price": price, "bias": "WAIT - No Sweep", "bias_display": f"D1 {d1_label}", "signal": "WAIT", "signal_display": "WAIT", "type": "WAITING", "trigger": "--", "trigger_display": "--", "reason": f"No aligned sweep yet. D1: {d1_label} | H4: {h4_label} | Price {price} | Need Bias + Sweep same direction", "conf": 0, "step": "WAIT FOR BIAS + SWEEP", "ict": f"D1 {d1_label} | H4 {h4_label}", "smc": "Waiting POI", "choch": "--", "fvg": "--", "ob_score": 0, "msnr": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "msnr_display": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "orderflow": "ICT+SMC", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
