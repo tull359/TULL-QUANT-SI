@@ -1,21 +1,27 @@
 # TULL QUANT SI - main.py - FULL FILE
+import os
 from flask import Flask, jsonify, request, render_template_string
 from price_feed import get_price, get_all_prices
 from brain import analyze
 
 app = Flask(__name__)
 
-HTML = open("index.html").read() if __import__("os").path.exists("index.html") else "<h1>TULL QUANT SI - index.html missing</h1>"
+def load_html():
+    if os.path.exists("index.html"):
+        with open("index.html") as f:
+            return f.read()
+    return "<h1>TULL QUANT SI - index.html missing - re-upload index.html</h1>"
+
+HTML = load_html()
 
 @app.route("/")
 def home():
-    return render_template_string(HTML)
+    return render_template_string(load_html())
 
 @app.route("/api/signal")
 def signal():
     pair = request.args.get("pair", "XAUUSD")
-    data = analyze(pair)
-    return jsonify(data)
+    return jsonify(analyze(pair))
 
 @app.route("/api/prices")
 def prices():
@@ -24,8 +30,7 @@ def prices():
 @app.route("/api/price")
 def price():
     pair = request.args.get("pair", "XAUUSD")
-    p = get_price(pair)
-    return jsonify({"pair": pair, "price": p})
+    return jsonify({"pair": pair, "price": get_price(pair)})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
