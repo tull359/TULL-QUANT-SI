@@ -1,3 +1,4 @@
-Flask
-requests
-tvDatafeed
+Flask==3.0.3
+requests==2.32.3
+tvDatafeed==2.1.0
+pandas==2.2.2
