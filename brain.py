@@ -1,7 +1,4 @@
-# TULL QUANT SI - brain.py V4.4 FINAL
-# RULE: CHoCH/BOS = DIRECTION -> BIAS LOCKED -> WAIT FOR RETEST (1x SL zone) -> OCL/HIDDEN ZONE -> ENTER
-# NO FLIPPING. WAIT CAN BE 2-3 HOURS. NO RANDOM.
-
+# TULL QUANT SI - brain.py V4.4 FINAL - FIXED get_klines
 import requests
 import time as _time
 from price_feed import get_price
@@ -30,7 +27,12 @@ def get_klines(pair, interval, limit=50):
         return _candle_cache[key]["data"]
     for base in [BINANCE_BASE, BINANCE_BASE_2]:
         try:
-            r = requests.get(base, params={"symbol": symbol, "interval": interval, "limit": limit}, timeout=8).json()
+            resp = requests.get(base, params={"symbol": symbol, "interval": interval, "limit": limit}, timeout=8)
+            r = resp.json()
+            if not isinstance(r, list):
+                continue
+            if len(r) == 0:
+                continue
             data = []
             for c in r:
                 data.append({"open": float(c[1]), "high": float(c[2]), "low": float(c[3]), "close": float(c[4]), "volume": float(c[5])})
@@ -69,15 +71,13 @@ def get_locked_bias(pair, price):
     return "WAIT", f"No CHoCH/BOS yet - Price {curr:.2f} inside H1 Range {last_low:.2f} - {last_high:.2f} - WAIT for CHoCH", None
 
 def is_at_retest_level(pair, price, bias, level):
-    # FIX 3: Your idea - Retest zone based on SL, not 0.25 x SL (too tight)
-    # 1.0 x SL = real OB / Hidden Zone size. BTC 1.5x because it moves faster.
     if level is None:
         return False, "No level yet - Waiting CHoCH"
     info = PAIR_INFO[pair]
     if pair == "BTCUSD":
-        tol = info["sl"] * 1.5  # $1200 zone
+        tol = info["sl"] * 1.5
     else:
-        tol = info["sl"] * 1.0  # Gold $16.50, EURUSD 12 pips, GBPJPY 35 pips
+        tol = info["sl"] * 1.0
     dist_abs = abs(price - level)
     if dist_abs <= tol:
         return True, f"Price {price:.2f} AT Retest Level {level:.2f} - Inside {tol:.2f} zone - Ready to Confirm with OCL / Hidden Zone"
