@@ -1,8 +1,9 @@
-# TULL QUANT SI - brain.py - FULL FILE - FIXED - NO WEBSOCKET - NO FAKE PROXY
+# TULL QUANT SI - brain.py - FULL FILE - ICT SWEEP + OB + FOOTPRINT LEVEL ENTRY - MODE B STRICT
 import os
 import requests
 from trigger_tables import PAIR_INFO
 from price_feed import get_price
+from orderflow import get_wall_and_footprint_level, get_orderflow_summary
 
 YAHOO_MAP = {
     "XAUUSD": "XAUUSD=X",
@@ -16,7 +17,6 @@ YAHOO_MAP = {
 def get_klines(pair, interval, limit=50):
     try:
         sym = YAHOO_MAP[pair]
-        # 【entity-Yahoo¦canonical_name=Yahoo】 chart = same OANDA feed 【entity-TradingView¦canonical_name=TradingView】 uses, but it answers Render
         range_map = {"1d": "1mo", "4h": "5d", "1h": "5d", "15m": "1d", "5m": "1d", "1m": "1d"}
         interval_map = {"1d": "1d", "4h": "60m", "1h": "60m", "15m": "15m", "5m": "5m", "1m": "1m"}
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={range_map.get(interval,'5d')}&interval={interval_map.get(interval,'60m')}"
@@ -29,96 +29,110 @@ def get_klines(pair, interval, limit=50):
                 if q["close"][i] is None:
                     continue
                 out.append({"open": float(q["open"][i]), "high": float(q["high"][i]), "low": float(q["low"][i]), "close": float(q["close"][i]), "volume": float(q["volume"][i] or 0)})
-            print(f"TV KLINES OK {pair} {interval} bars={len(out)}", flush=True)
             return out[-limit:]
-        print(f"TV KLINES FAIL {pair} {interval} HTTP {r.status_code}", flush=True)
     except Exception as e:
-        print(f"TV KLINES FAIL {pair} {interval}: {e}", flush=True)
+        print(f"KLINES FAIL {pair} {interval}: {e}", flush=True)
     return []
 
-def get_takeprofit_levels(pair):
-    try:
-        key = os.getenv("TAKEPROFIT_API_KEY", "")
-        if not key:
-            return {"walls": [], "status": "NO KEY"}
-        sym_map = {"XAUUSD": "GC", "GBPUSD": "6B", "EURUSD": "6E", "GBPJPY": "6B", "EURJPY": "6E", "BTCUSD": "BTC"}
-        sym = sym_map.get(pair, "GC")
-        r = requests.get(f"https://api.takeprofit.com/v1/levels?symbol={sym}", headers={"Authorization": f"Bearer {key}"}, timeout=8)
-        if r.status_code == 200:
-            return {"walls": r.json().get("levels", [])[:5], "status": "OK"}
-        return {"walls": [], "status": f"HTTP {r.status_code}"}
-    except Exception as e:
-        print(f"TakeProfit fail {pair}: {e}", flush=True)
-        return {"walls": [], "status": "FAIL"}
+def detect_sweep(candles, lookback=20):
+    if len(candles) < lookback + 2:
+        return None
+    prev_high = max(c["high"] for c in candles[-lookback-1:-1])
+    prev_low = min(c["low"] for c in candles[-lookback-1:-1])
+    last = candles[-1]
+    if last["high"] > prev_high and last["close"] < prev_high:
+        return {"type": "SWEEP_HIGH", "direction": -1, "swept_level": prev_high, "sweep_high": last["high"]}
+    if last["low"] < prev_low and last["close"] > prev_low:
+        return {"type": "SWEEP_LOW", "direction": 1, "swept_level": prev_low, "sweep_low": last["low"]}
+    return None
 
-def get_footprint(pair):
-    klines = get_klines(pair, "15m", 20)
-    if not klines:
-        return {"buy_pct": 50, "sell_pct": 50, "delta": 0, "cvd": 0, "imb": 1.0, "bars": []}
-    bars = []
-    total_delta = 0
-    for k in klines[-10:]:
-        rng = max(k["high"] - k["low"], 0.00001)
-        pos = (k["close"] - k["low"]) / rng
-        buy = int(k["volume"] * pos)
-        sell = int(k["volume"] * (1 - pos))
-        delta = buy - sell
-        total_delta += delta
-        bars.append({"buy": buy, "sell": sell, "delta": delta, "close": k["close"]})
-    total_vol = sum(b["buy"] + b["sell"] for b in bars) or 1
-    buy_pct = round(sum(b["buy"] for b in bars) / total_vol * 100, 1)
-    return {"buy_pct": buy_pct, "sell_pct": round(100 - buy_pct, 1), "delta": round(total_delta, 2), "cvd": round(total_delta, 2), "imb": round(buy_pct / max(100 - buy_pct, 1), 2), "bars": bars}
+def find_order_block(candles, direction):
+    if len(candles) < 5:
+        return None
+    for i in range(len(candles)-1, 1, -1):
+        c = candles[i]
+        body = abs(c["close"] - c["open"])
+        rng = max(c["high"] - c["low"], 0.00001)
+        is_disp = False
+        if direction == 1 and c["close"] > c["open"] and body / rng > 0.6:
+            is_disp = True
+        if direction == -1 and c["close"] < c["open"] and body / rng > 0.6:
+            is_disp = True
+        if is_disp:
+            ob = candles[i-1]
+            zone_low = min(ob["low"], c["low"])
+            zone_high = max(ob["high"], c["high"])
+            return {"ob_low": zone_low, "ob_high": zone_high, "ob_candle": ob, "disp_candle": c}
+    last3 = candles[-3:]
+    return {"ob_low": min(c["low"] for c in last3), "ob_high": max(c["high"] for c in last3), "ob_candle": last3[0], "disp_candle": last3[-1]}
 
 def analyze(pair):
     price = get_price(pair)
-    foot = get_footprint(pair)
+    info = PAIR_INFO[pair]
+    pip = info["pip"]
+    decimals = info["decimals"]
+    flow_sum = get_orderflow_summary(pair)
+
     if price is None:
-        return {"pair": pair, "price": 0, "bias": "WAIT - No TradingView", "bias_display": "Waiting TradingView", "signal": "WAIT", "signal_display": "WAIT", "type": "TRADINGVIEW OFFLINE", "trigger": "--", "trigger_display": "--", "reason": "TradingView did not return price - check Render Logs for TV PRICE FAIL", "conf": 0, "step": "WAIT FOR TRADINGVIEW", "ict": "TradingView offline", "msnr": "Waiting TradingView", "msnr_display": "Waiting TradingView", "orderflow": "Not checked", "orderflow_status": "WAIT", "delta": "0.00", "cvd": "0.00", "imb": "1.00", "footprint": foot, "min_entry": None, "max_entry": None, "sl": None, "tp1": None, "tp2": None}
+        return {"pair": pair, "price": 0, "bias": "WAIT", "bias_display": "Waiting Price", "signal": "WAIT", "signal_display": "WAIT", "type": "NO PRICE", "trigger": "--", "trigger_display": "--", "reason": "No price", "conf": 0, "step": "WAIT FOR PRICE", "ict": "No price", "msnr": "--", "msnr_display": "--", "orderflow": "Not checked", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+
     daily = get_klines(pair, "1d", 30)
     h4 = get_klines(pair, "4h", 30)
-    if not daily or not h4:
-        return {"pair": pair, "price": price, "bias": "WAIT - No Data", "bias_display": "Waiting Daily / H4 Data", "signal": "WAIT", "signal_display": "WAIT", "type": "NO DATA", "trigger": "--", "trigger_display": "--", "reason": "TradingView returned price but no daily/H4 candles yet - retry", "conf": 0, "step": "WAIT FOR DATA", "ict": "Waiting candles", "msnr": "Waiting", "msnr_display": "Waiting", "orderflow": "Not checked", "orderflow_status": "WAIT", "delta": str(foot["delta"]), "cvd": str(foot["cvd"]), "imb": str(foot["imb"]), "footprint": foot, "min_entry": None, "max_entry": None, "sl": None, "tp1": None, "tp2": None}
-    d_change = (daily[-1]["close"] - daily[0]["open"]) / max(abs(daily[0]["open"]), 0.00001) * 100
-    h4_change = (h4[-1]["close"] - h4[0]["open"]) / max(abs(h4[0]["open"]), 0.00001) * 100
-    score = 0
-    if d_change > 0: score += 2
-    if d_change < 0: score -= 2
-    if h4_change > 0: score += 2
-    if h4_change < 0: score -= 2
-    if foot["buy_pct"] > 55: score += 1
-    if foot["buy_pct"] < 45: score -= 1
-    pip = PAIR_INFO[pair]["pip"]
-    decimals = PAIR_INFO[pair]["decimals"]
-    if score >= 2:
-        bias, direction = "BULLISH", 1
-    elif score <= -2:
-        bias, direction = "BEARISH", -1
-    else:
-        bias, direction = "RANGING", 0
-    h4_high = max(c["high"] for c in h4)
-    h4_low = min(c["low"] for c in h4)
-    tp_levels = get_takeprofit_levels(pair)
-    walls = tp_levels.get("walls", [])
+    h1 = get_klines(pair, "1h", 30)
+    m15 = get_klines(pair, "15m", 50)
+    if not daily or not h4 or not m15:
+        return {"pair": pair, "price": price, "bias": "WAIT", "bias_display": "Waiting Candles", "signal": "WAIT", "signal_display": "WAIT", "type": "NO DATA", "trigger": "--", "trigger_display": "--", "reason": "Waiting Daily/H4/15m candles", "conf": 0, "step": "WAIT FOR DATA", "ict": "Waiting candles", "msnr": "--", "msnr_display": "--", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}%", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+
+    sniper_sweep = detect_sweep(daily) or detect_sweep(h4)
+    scalp_sweep = detect_sweep(h1) or detect_sweep(m15)
+
+    sweep = None
+    mode = None
+    if sniper_sweep:
+        sweep = sniper_sweep
+        mode = "SNIPER"
+    elif scalp_sweep:
+        sweep = scalp_sweep
+        mode = "SCALP"
+    
+    if not sweep:
+        return {"pair": pair, "price": price, "bias": "WAIT - No Sweep", "bias_display": "Wait Sweep", "signal": "WAIT", "signal_display": "WAIT", "type": "WAITING", "trigger": "--", "trigger_display": "--", "reason": f"No sweep yet. Daily/H4/1H/15m all waiting. Price {price} | Flow Buy {flow_sum['buy_pct']}%", "conf": 0, "step": "WAIT FOR LIQUIDITY SWEEP", "ict": "No Sweep - Daily/H4/1H/15m", "msnr": f"H4 High {max(c['high'] for c in h4):.2f} Low {min(c['low'] for c in h4):.2f}", "msnr_display": f"H4 High {max(c['high'] for c in h4):.2f} Low {min(c['low'] for c in h4):.2f}", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}% Imb {flow_sum['imb']}", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+
+    direction = sweep["direction"]
+    bias = "BULLISH" if direction == 1 else "BEARISH"
+
+    ob = find_order_block(m15 if mode == "SCALP" else h4, direction)
+    zone_low = round(ob["ob_low"], decimals)
+    zone_high = round(ob["ob_high"], decimals)
+
+    foot_level = get_wall_and_footprint_level(pair, zone_low, zone_high, direction, decimals)
+
+    if not foot_level:
+        return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": "WAIT", "signal_display": "WAIT - No Footprint Level", "type": f"{mode} - NO WALL", "trigger": f"{mode} Sweep {sweep['type']} at {sweep['swept_level']}", "trigger_display": f"{mode} Sweep {sweep['type']}", "reason": f"Sweep found but no Binance wall/footprint level inside OB {zone_low}-{zone_high}. Waiting for wall.", "conf": 55, "step": "WAIT FOR FOOTPRINT LEVEL", "ict": f"{mode} {sweep['type']} | OB {zone_low}-{zone_high}", "msnr": f"OB {zone_low}-{zone_high}", "msnr_display": f"OB {zone_low}-{zone_high}", "orderflow": "No wall in zone", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": zone_low, "max_entry": zone_high, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+
+    entry = foot_level["entry_level"]
+    is_clean = False
+    if direction == 1 and foot_level["buy_pct"] >= 55 and foot_level["imb"] >= 1.4:
+        is_clean = True
+    if direction == -1 and foot_level["sell_pct"] >= 55 and foot_level["imb"] >= 1.4:
+        is_clean = True
+
     if direction == 1:
-        min_entry = round(h4_low, decimals)
-        max_entry = round(h4_low + (h4_high - h4_low) * 0.25, decimals)
-        sl = round(min_entry - 30 * pip, decimals)
-        tp1 = round(price + 40 * pip, decimals)
-        tp2 = round(price + 80 * pip, decimals)
-        signal = "ENTER NOW" if price <= max_entry and foot["buy_pct"] > 50 else "WAIT FOR PULLBACK"
-    elif direction == -1:
-        max_entry = round(h4_high, decimals)
-        min_entry = round(h4_high - (h4_high - h4_low) * 0.25, decimals)
-        sl = round(max_entry + 30 * pip, decimals)
-        tp1 = round(price - 40 * pip, decimals)
-        tp2 = round(price - 80 * pip, decimals)
-        signal = "ENTER NOW" if price >= min_entry and foot["buy_pct"] < 50 else "WAIT FOR PULLBACK"
+        sl = round(entry - 30 * pip, decimals)
+        tp1 = round(entry + 40 * pip, decimals)
+        tp2 = round(entry + 80 * pip, decimals)
     else:
-        min_entry = round(h4_low, decimals)
-        max_entry = round(h4_high, decimals)
-        sl = round(price - 30 * pip, decimals)
-        tp1 = round(price + 30 * pip, decimals)
-        tp2 = round(price + 60 * pip, decimals)
-        signal = "WAIT"
-    conf = min(92, max(55, 65 + abs(score) * 5 + (10 if walls else 0)))
-    return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": "ICT + ORDERFLOW" if signal == "ENTER NOW" else "SETUP FORMING", "trigger": f"{'BUY' if direction==1 else 'SELL' if direction==-1 else 'WAIT'} Zone {min_entry}-{max_entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL' if direction==-1 else 'WAIT'} Zone {min_entry}-{max_entry}", "reason": f"Daily {d_change:.2f}% | H4 {h4_change:.2f}% | Footprint Buy {foot['buy_pct']}% | TakeProfit walls: {len(walls)}", "conf": conf, "step": signal, "ict": f"Daily {'Bullish' if d_change>0 else 'Bearish'} | H4 {'Bullish' if h4_change>0 else 'Bearish'}", "msnr": f"H4 High {h4_high} Low {h4_low}", "msnr_display": f"H4 High {h4_high} Low {h4_low}", "orderflow": f"Delta {foot['delta']} CVD {foot['cvd']} Imb {foot['imb']}", "orderflow_status": "BULLISH" if foot["buy_pct"] > 55 else "BEARISH" if foot["buy_pct"] < 45 else "NEUTRAL", "delta": str(foot["delta"]), "cvd": str(foot["cvd"]), "imb": str(foot["imb"]), "footprint": foot, "min_entry": min_entry, "max_entry": max_entry, "sl": sl, "tp1": tp1, "tp2": tp2}
+        sl = round(entry + 30 * pip, decimals)
+        tp1 = round(entry - 40 * pip, decimals)
+        tp2 = round(entry - 80 * pip, decimals)
+
+    if is_clean:
+        signal = "CLEAN ENTER"
+        conf = 88 if foot_level["wall_confirmed"] else 78
+        reason = f"{mode} {sweep['type']} at {sweep['swept_level']} | OB {zone_low}-{zone_high} | FOOTPRINT ENTRY {entry} | Wall {foot_level['wall_qty']} at {foot_level['wall_price']} | Delta {foot_level['delta']} | Buy {foot_level['buy_pct']}% Sell {foot_level['sell_pct']}% Imb {foot_level['imb']}"
+    else:
+        signal = "WAIT - Weak Footprint"
+        conf = 60
+        reason = f"{mode} Sweep OK but footprint weak at {entry}. Buy {foot_level['buy_pct']}% Sell {foot_level['sell_pct']}% Imb {foot_level['imb']} - need 55%+ and Imb 1.4+"
+
+    return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": f"{mode} ICT + FOOTPRINT", "trigger": f"{'BUY' if direction==1 else 'SELL'} at Footprint Level {entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "reason": reason, "conf": conf, "step": signal, "ict": f"{mode} {sweep['type']} | OB {zone_low}-{zone_high} | Hidden Zone", "msnr": f"OB {zone_low}-{zone_high} | Entry Level {entry}", "msnr_display": f"OB {zone_low}-{zone_high} | Entry {entry}", "orderflow": f"Wall {foot_level['wall_qty']} at {foot_level['wall_price']} | Delta {foot_level['delta']} | Imb {foot_level['imb']}", "orderflow_status": "BULLISH" if direction==1 else "BEARISH", "delta": str(foot_level["delta"]), "cvd": str(foot_level["delta"]), "imb": str(foot_level["imb"]), "footprint": foot_level, "min_entry": zone_low, "max_entry": zone_high, "entry_level": entry, "sl": sl, "tp1": tp1, "tp2": tp2}
