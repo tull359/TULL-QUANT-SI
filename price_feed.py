@@ -1,4 +1,4 @@
-# TULL QUANT SI - price_feed.py - FIXED - 3 Sources, Never No Data
+# TULL QUANT SI - price_feed.py - FIXED - 3 Sources, Never No Data - ICT + SMC
 import requests
 
 PAIR_INFO = {
@@ -13,7 +13,7 @@ PAIR_INFO = {
 TV_MAP = {
     "XAUUSD": "OANDA:XAUUSD", "GBPUSD": "OANDA:GBPUSD", "EURUSD": "OANDA:EURUSD",
     "GBPJPY": "OANDA:GBPJPY", "EURJPY": "OANDA:EURJPY", "USDJPY": "OANDA:USDJPY",
-    "BTCUSD": "【entity-BINANCE¦canonical_name=Binance】:BTCUSDT",
+    "BTCUSD": "BINANCE:BTCUSDT",
 }
 BINANCE_VISION = {"XAUUSD": "PAXGUSDT", "GBPUSD": "GBPUSDT", "EURUSD": "EURUSDT", "BTCUSD": "BTCUSDT"}
 YAHOO_MAP = {"XAUUSD": "GC=F", "GBPUSD": "GBPUSD=X", "EURUSD": "EURUSD=X", "GBPJPY": "GBPJPY=X", "EURJPY": "EURJPY=X", "USDJPY": "USDJPY=X", "BTCUSD": "BTC-USD"}
@@ -35,7 +35,7 @@ def get_price_binance_vision(pair):
         try:
             r = requests.get(f"{base}/api/v3/ticker/price?symbol={sym}", timeout=8)
             if r.status_code == 200:
-                print(f"【entity-BINANCE¦canonical_name=Binance】 VISION OK {pair}={r.json()['price']}", flush=True)
+                print(f"BINANCE VISION OK {pair}={r.json()['price']}", flush=True)
                 return round(float(r.json()["price"]), PAIR_INFO[pair]["decimals"])
         except Exception: pass
     return None
@@ -48,10 +48,10 @@ def get_price_yahoo(pair):
             res = r.json()["chart"]["result"][0]
             closes = [c for c in res["indicators"]["quote"][0]["close"] if c is not None]
             if closes:
-                print(f"【entity-YAHOO¦canonical_name=YAHOO】 OK {pair}={closes[-1]}", flush=True)
+                print(f"【entity-YAHOO¦canonical_name=Yahoo】 OK {pair}={closes[-1]}", flush=True)
                 return round(float(closes[-1]), PAIR_INFO[pair]["decimals"])
     except Exception as e:
-        print(f"【entity-YAHOO¦canonical_name=YAHOO】 FAIL {pair}: {e}", flush=True)
+        print(f"【entity-YAHOO¦canonical_name=Yahoo】 FAIL {pair}: {e}", flush=True)
     return None
 
 def get_price(pair):
