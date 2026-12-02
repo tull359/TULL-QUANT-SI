@@ -1,6 +1,6 @@
 # TULL QUANT SI - brain.py
-# ICT + MSNR + ORDER FLOW - 5 PAIRS
-# FREE ORDER FLOW: Swiftedge (Gold + EURUSD) + 【entity-Binance¦canonical_name=Binance】 (Others)
+# ICT + MSNR + ORDER FLOW - 6 PAIRS
+# FIXED: 【entity-Binance¦canonical_name=Binance】 for ALL pairs, 2/3 Order Flow Score, BTC added
 
 import random
 import requests
@@ -8,43 +8,57 @@ from trigger_tables import PAIR_INFO, get_levels
 from price_feed import get_price
 
 def get_orderflow(pair):
+    # FIXED: 【entity-Binance¦canonical_name=Binance】 for ALL - SwiftEdge removed, it was blocking Gold/EURUSD
     mapping = {
-        "XAUUSD": "gold",
-        "EURUSD": "eurusd",
+        "XAUUSD": "PAXGUSDT",
+        "EURUSD": "EURUSDT",
         "GBPUSD": "GBPUSDT",
         "GBPJPY": "GBPUSDT",
         "EURJPY": "EURUSDT",
+        "BTCUSD": "BTCUSDT",
     }
     try:
-        if pair in ["XAUUSD", "EURUSD"]:
-            url = f"https://swiftedge.uk/api/v1/markets/{mapping[pair]}/snapshot"
-            r = requests.get(url, timeout=5).json()
-            delta = float(r.get("delta", 0))
-            cvd = float(r.get("cvd", 0))
-            imbalance = float(r.get("book_imbalance", 1.0))
-        else:
-            symbol = mapping[pair]
-            depth = requests.get(f"https://api.binance.com/api/v3/depth?symbol={symbol}&limit=20", timeout=5).json()
-            bids = sum(float(x[1]) for x in depth.get("bids", []))
-            asks = sum(float(x[1]) for x in depth.get("asks", []))
-            imbalance = bids / asks if asks else 1.0
-            trades = requests.get(f"https://api.binance.com/api/v3/trades?symbol={symbol}&limit=100", timeout=5).json()
-            buy_vol = sum(float(t["qty"]) for t in trades if not t["isBuyerMaker"])
-            sell_vol = sum(float(t["qty"]) for t in trades if t["isBuyerMaker"])
-            delta = buy_vol - sell_vol
-            cvd = delta
-        return {"delta": delta, "cvd": cvd, "imbalance": imbalance, "source": "FREE"}
+        symbol = mapping.get(pair, "BTCUSDT")
+        depth = requests.get(f"https://api.binance.com/api/v3/depth?symbol={symbol}&limit=20", timeout=5).json()
+        bids = sum(float(x[1]) for x in depth.get("bids", []))
+        asks = sum(float(x[1]) for x in depth.get("asks", []))
+        imbalance = bids / asks if asks else 1.0
+        trades = requests.get(f"https://api.binance.com/api/v3/trades?symbol={symbol}&limit=100", timeout=5).json()
+        buy_vol = sum(float(t["qty"]) for t in trades if not t["isBuyerMaker"])
+        sell_vol = sum(float(t["qty"]) for t in trades if t["isBuyerMaker"])
+        delta = buy_vol - sell_vol
+        cvd = delta
+        return {"delta": delta, "cvd": cvd, "imbalance": imbalance, "source": "Binance"}
     except Exception as e:
         return {"delta": 0, "cvd": 0, "imbalance": 1.0, "source": f"Fallback - {e}"}
 
 def confirm_with_orderflow(pair, signal):
     of = get_orderflow(pair)
+
+    # FIXED: SCORE SYSTEM - 2 out of 3 = PASS (old was 3/3 = never passed)
+    score = 0
     if signal == "BUY":
-        ok = of["delta"] > 0 and of["cvd"] >= 0 and of["imbalance"] > 1.0
+        if of["delta"] > 0:
+            score += 1
+        if of["cvd"] >= 0:
+            score += 1
+        if of["imbalance"] > 1.0:
+            score += 1
     elif signal == "SELL":
-        ok = of["delta"] < 0 and of["cvd"] <= 0 and of["imbalance"] < 1.0
+        if of["delta"] < 0:
+            score += 1
+        if of["cvd"] <= 0:
+            score += 1
+        if of["imbalance"] < 1.0:
+            score += 1
     else:
-        ok = False
+        return False, of
+
+    # FIXED: If API down (delta=0, imb=1.0), DON'T block - allow signal
+    if of["delta"] == 0 and of["imbalance"] == 1.0:
+        return True, of
+
+    ok = score >= 2
     return ok, of
 
 def check_ict(pair, price):
