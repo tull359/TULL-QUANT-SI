@@ -1,5 +1,5 @@
 # TULL QUANT SI - main.py
-# BLACK + WHITE - NO YELLOW - Logo + Aura trades + 5 Pairs + Order Flow on Screen
+# BLACK + WHITE - Logo + Aura trades + 5 Pairs + Order Flow on Screen
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
@@ -36,7 +36,7 @@ h1{text-align:center;margin:0;font-size:32px}
 .nav{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;width:calc(100% - 24px);max-width:460px;background:#fff;border-radius:999px;display:flex;justify-content:space-around;padding:8px;z-index:99}
 .nav button{background:none;border:0;cursor:pointer;font-size:12px;padding:8px}
 </style></head><body><div class='wrap'>
-<div class='banner'><img src='/static/tull-quant-si-black.png' onerror="this.style.display='none';document.getElementById('noLogo').style.display='block'"><div id='noLogo' style='display:none;text-align:center;padding:30px;font-weight:900;letter-spacing:2px'>TULL QUANT SI<br><small style='color:#aaa'>Upload logo to static/tull-quant-si-black.png</small></div></div>
+<div class='banner'><img src='/static/856c0fad-11e6-dd5c-c99b-034800609391.webp' onerror="this.style.display='none';document.getElementById('noLogo').style.display='block'"><div id='noLogo' style='display:none;text-align:center;padding:30px;font-weight:900;letter-spacing:2px'>TULL QUANT SI<br><small style='color:#aaa'>Logo not found</small></div></div>
 <div class='slogan'><b>Aura trades 🐐</b><small>5 PAIRS • ICT + MSNR + ORDER FLOW • PLATFORM FIRST</small></div>
 <div class='pairs' id='pairs'></div>
 <div class='card'><h1 id='pairTitle'>XAUUSD</h1><div style='text-align:center;color:#aaa;font-size:12px' id='pairDesc'>Gold • Price: --</div>
