@@ -1,11 +1,12 @@
-# TULL QUANT SI - brain.py V4.4 FINAL - FIXED get_klines
+# TULL QUANT SI - brain.py - VISION FIRST FOR ALL PAIRS + ICT + OCL
 import requests
 import time as _time
 from price_feed import get_price
 from trigger_tables import PAIR_INFO, PAIRS, get_levels
 
-BINANCE_BASE = "https://api.binance.com/api/v3/klines"
-BINANCE_BASE_2 = "https://data-api.binance.vision/api/v3/klines"
+# VISION FIRST FOR ALL PAIRS
+BINANCE_BASE = "https://data-api.binance.vision/api/v3/klines"
+BINANCE_BASE_2 = "https://api.binance.com/api/v3/klines"
 
 SYMBOL_MAP = {
     "XAUUSD": "PAXGUSDT",
@@ -74,10 +75,7 @@ def is_at_retest_level(pair, price, bias, level):
     if level is None:
         return False, "No level yet - Waiting CHoCH"
     info = PAIR_INFO[pair]
-    if pair == "BTCUSD":
-        tol = info["sl"] * 1.5
-    else:
-        tol = info["sl"] * 1.0
+    tol = info["sl"] * 1.5 if pair == "BTCUSD" else info["sl"] * 1.0
     dist_abs = abs(price - level)
     if dist_abs <= tol:
         return True, f"Price {price:.2f} AT Retest Level {level:.2f} - Inside {tol:.2f} zone - Ready to Confirm with OCL / Hidden Zone"
