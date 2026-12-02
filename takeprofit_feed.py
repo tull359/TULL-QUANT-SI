@@ -1,4 +1,4 @@
-# TULL QUANT SI - takeprofit_feed.py - ALL PAIRS via FUTURES - Real Walls
+# TULL QUANT SI - takeprofit_feed.py - ALL PAIRS via FUTURES
 import os, requests
 API_KEY = os.environ.get("TAKEPROFIT_API_KEY", "")
 BASE = "https://public-api.takeprofit.com/api/v1/marketdata"
@@ -12,15 +12,13 @@ TP_MAP = {
 }
 def get_tp_walls(pair):
     if not API_KEY:
-        print("No TAKEPROFIT_API_KEY yet - using TradingView")
         return None
     exch, sym = TP_MAP.get(pair, ("CME", "6E"))
     try:
         headers = {"x-api-key": API_KEY}
         r = requests.get(f"{BASE}/footprint", headers=headers, params={"exchange": exch, "symbol": sym, "timeframe": "5m", "limit": 5}, timeout=10)
-        print(f"TakeProfit {pair} -> {exch} {sym} status:", r.status_code)
         if r.status_code != 200:
-            print(r.text[:400])
+            print(f"TakeProfit {pair} status {r.status_code}")
             return None
         data = r.json()
         profiles = data if isinstance(data, list) else data.get("data", [])
@@ -45,9 +43,9 @@ def get_tp_order_flow(pair, direction, price):
     biggest_below = max(below, key=lambda x: x["volume"]) if below else None
     if direction == "BUY":
         if biggest_below and (not biggest_above or biggest_below["volume"] > biggest_above["volume"]*1.2):
-            return True, f"TakeProfit REAL ✅ Big BUY Wall BELOW at {biggest_below['price']} vol {biggest_below['volume']} - Support holding", walls
+            return True, f"TakeProfit REAL ✅ Big BUY Wall BELOW at {biggest_below['price']} vol {biggest_below['volume']}", walls
         return False, f"TakeProfit NO ❌ Biggest wall ABOVE at {biggest_above['price'] if biggest_above else '--'} - Will block BUY", walls
     else:
         if biggest_above and (not biggest_below or biggest_above["volume"] > biggest_below["volume"]*1.2):
-            return True, f"TakeProfit REAL ✅ Big SELL Wall ABOVE at {biggest_above['price']} vol {biggest_above['volume']} - Resistance holding", walls
+            return True, f"TakeProfit REAL ✅ Big SELL Wall ABOVE at {biggest_above['price']} vol {biggest_above['volume']}", walls
         return False, f"TakeProfit NO ❌ Biggest wall BELOW at {biggest_below['price'] if biggest_below else '--'} - Will block SELL", walls
