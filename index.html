@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TULL QUANT SI</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
+.header{text-align:center;padding:14px 0 8px;border-bottom:1px solid #222}
+.logo{font-size:28px;font-weight:900;letter-spacing:2px}
+.logo span{color:#00ff88}
+.sub{color:#888;font-size:12px;margin-top:4px;letter-spacing:1px}
+.pairs{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+.pair-btn{background:#1a1a1a;border:1px solid #333;color:#fff;padding:10px 16px;border-radius:20px;white-space:nowrap;cursor:pointer;font-weight:700}
+.pair-btn.active{background:#00ff88;color:#000;border-color:#00ff88}
+.card{background:#111;border:1px solid #222;border-radius:16px;padding:16px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center}
+.price{font-size:36px;font-weight:900}
+.live{color:#00ff88;font-size:12px;display:flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;background:#00ff88;border-radius:50%;animation:pulse 1s infinite}
+@keyframes pulse{0%{opacity:1}50%{opacity:.3}100%{opacity:1}}
+.badge{padding:6px 12px;border-radius:20px;font-weight:800;font-size:13px}
+.bull{background:#00ff8822;color:#00ff88;border:1px solid #00ff88}
+.bear{background:#ff444422;color:#ff4444;border:1px solid #ff4444}
+.wait{background:#ffaa0022;color:#ffaa00;border:1px solid #ffaa00}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.mini{background:#1a1a1a;border-radius:12px;padding:12px}
+.mini small{color:#888;font-size:11px}
+.mini b{font-size:16px;display:block;margin-top:4px}
+.btn{width:100%;background:#00ff88;color:#000;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
+.btn:active{transform:scale(.98)}
+.foot{margin-top:10px}
+.fbar{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:8px 0}
+.fbuy{background:#00ff88;color:#000;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+.fsell{background:#ff4444;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+.levels{font-size:14px;line-height:1.9}
+.levels b{color:#00ff88}
+.reason{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;background:#0a0a0a;padding:10px;border-radius:10px}
+</style>
+</head>
+<body>
+
+<div class="header">
+<div class="logo">TULL <span>QUANT SI</span></div>
+<div class="sub">ICT • ORDER FLOW • TAKEPROFIT • 【entity-TRADINGVIEW¦canonical_name=TRADINGVIEW】</div>
+</div>
+
+<div class="pairs" id="pairs">
+<button class="pair-btn active" onclick="selectPair('XAUUSD')">XAUUSD • Gold</button>
+<button class="pair-btn" onclick="selectPair('GBPUSD')">GBPUSD</button>
+<button class="pair-btn" onclick="selectPair('EURUSD')">EURUSD</button>
+<button class="pair-btn" onclick="selectPair('GBPJPY')">GBPJPY</button>
+<button class="pair-btn" onclick="selectPair('EURJPY')">EURJPY</button>
+<button class="pair-btn" onclick="selectPair('BTCUSD')">BTCUSD</button>
+</div>
+
+<div class="card">
+<div class="row">
+<div><div style="color:#888;font-size:12px" id="pairName">XAUUSD • Gold</div><div class="price" id="price">--</div></div>
+<div style="text-align:right"><div class="live"><div class="dot"></div> LIVE • 5s</div><div style="font-size:11px;color:#888;margin-top:6px" id="updated">Updating...</div></div>
+</div>
+<div class="row" style="margin-top:14px">
+<span class="badge wait" id="biasBadge">WAIT</span>
+<span class="badge wait" id="signalBadge">WAIT</span>
+<span style="font-weight:800" id="conf">CONF: --%</span>
+</div>
+<div class="grid">
+<div class="mini"><small>BIAS</small><b id="bias">Waiting...</b></div>
+<div class="mini"><small>SIGNAL</small><b id="signal">Waiting...</b></div>
+<div class="mini"><small>ICT</small><b id="ict" style="font-size:13px">--</b></div>
+<div class="mini"><small>ORDER FLOW</small><b id="orderflow" style="font-size:13px">--</b></div>
+</div>
+</div>
+
+<div class="card">
+<h3 style="margin-bottom:8px">📊 Footprint • Order Flow</h3>
+<div class="fbar"><div class="fbuy" id="buyBar" style="width:50%">BUY 50%</div><div class="fsell" id="sellBar" style="width:50%">SELL 50%</div></div>
+<div class="row" style="font-size:13px;color:#aaa"><span>Delta: <b style="color:#fff" id="delta">0</b></span><span>CVD: <b style="color:#fff" id="cvd">0</b></span><span>Imb: <b style="color:#fff" id="imb">1.0</b></span></div>
+</div>
+
+<div class="card">
+<h3 style="margin-bottom:8px">🎯 Entry / SL / TP</h3>
+<div class="levels">
+<div>Trigger: <b id="trigger">--</b></div>
+<div>Entry Zone: <b id="entry">--</b></div>
+<div>Stop Loss: <b style="color:#ff4444" id="sl">--</b></div>
+<div>Take Profit 1: <b id="tp1">--</b></div>
+<div>Take Profit 2: <b id="tp2">--</b></div>
+</div>
+<div class="reason" id="reason">Press CHECK SIGNAL NOW to get TradingView signal.</div>
+<button class="btn" onclick="checkSignal()">CHECK SIGNAL NOW ⚡</button>
+</div>
+
+<script>
+let currentPair='XAUUSD';
+const names={'XAUUSD':'XAUUSD • Gold','GBPUSD':'GBPUSD • Pound/Dollar','EURUSD':'EURUSD • Euro/Dollar','GBPJPY':'GBPJPY • Pound/Yen','EURJPY':'EURJPY • Euro/Yen','BTCUSD':'BTCUSD • Bitcoin'};
+function selectPair(p){
+  currentPair=p;
+  document.querySelectorAll('.pair-btn').forEach(b=>b.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('pairName').innerText=names[p];
+  checkSignal();
+}
+async function checkSignal(){
+  try{
+    document.getElementById('reason').innerText='Checking TradingView...';
+    const r=await fetch('/api/signal?pair='+currentPair);
+    const d=await r.json();
+    if(d.price && d.price!==0) document.getElementById('price').innerText=d.price.toLocaleString();
+    document.getElementById('bias').innerText=d.bias_display||d.bias;
+    document.getElementById('signal').innerText=d.signal_display||d.signal;
+    document.getElementById('ict').innerText=d.ict||'--';
+    document.getElementById('orderflow').innerText=d.orderflow||'--';
+    document.getElementById('biasBadge').innerText=d.bias||'WAIT';
+    document.getElementById('biasBadge').className='badge '+(d.bias&&d.bias.includes('BULL')?'bull':d.bias&&d.bias.includes('BEAR')?'bear':'wait');
+    document.getElementById('signalBadge').innerText=d.signal||'WAIT';
+    document.getElementById('signalBadge').className='badge '+(d.signal==='ENTER NOW'?'bull':'wait');
+    document.getElementById('conf').innerText='CONF: '+(d.conf||0)+'%';
+    document.getElementById('trigger').innerText=d.trigger_display||d.trigger||'--';
+    document.getElementById('entry').innerText=(d.min_entry&&d.max_entry)?d.min_entry+' - '+d.max_entry:'--';
+    document.getElementById('sl').innerText=d.sl||'--';
+    document.getElementById('tp1').innerText=d.tp1||'--';
+    document.getElementById('tp2').innerText=d.tp2||'--';
+    document.getElementById('reason').innerText=d.reason||'';
+    if(d.footprint){
+      const b=d.footprint.buy_pct||50, s=d.footprint.sell_pct||50;
+      document.getElementById('buyBar').style.width=b+'%'; document.getElementById('buyBar').innerText='BUY '+b+'%';
+      document.getElementById('sellBar').style.width=s+'%'; document.getElementById('sellBar').innerText='SELL '+s+'%';
+      document.getElementById('delta').innerText=d.delta||'0';
+      document.getElementById('cvd').innerText=d.cvd||'0';
+      document.getElementById('imb').innerText=d.imb||'1.0';
+    }
+    document.getElementById('updated').innerText='Updated '+new Date().toLocaleTimeString();
+  }catch(e){ document.getElementById('reason').innerText='Error: '+e; }
+}
+checkSignal();
+setInterval(checkSignal, 5000);
+</script>
+</body>
+</html>
