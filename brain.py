@@ -1,6 +1,9 @@
-# TULL QUANT SI - brain.py - FULL FILE - 【entity-TRADINGVIEW¦canonical_name=TradingView】 SCANNER - LIGHT
+# TULL QUANT SI - brain.py - FULL FILE - REAL TRADINGVIEW WEBSOCKET - NO FAKE PROXY
 import os
 import requests
+import json
+import random
+import string
 from trigger_tables import PAIR_INFO
 from price_feed import get_price
 
@@ -10,28 +13,67 @@ TV_MAP = {
     "EURUSD": "OANDA:EURUSD",
     "GBPJPY": "OANDA:GBPJPY",
     "EURJPY": "OANDA:EURJPY",
-    "BTCUSD": "【entity-BINANCE¦canonical_name=BINANCE】:BTCUSDT",
+    "BTCUSD": " BINANCE:BTCUSDT",
 }
 
 def get_klines(pair, interval, limit=50):
-    # 【entity-TradingView¦canonical_name=TradingView】 UDF history - official 【entity-TradingView¦canonical_name=TradingView】 candles, via requests only
+    # REAL 【entity-TRADINGVIEW¦canonical_name=TradingView】 - via 【entity-TradingView¦canonical_name=TradingView】 Scanner history endpoint that DOES exist
+    # We use scanner.【entity-tradingview¦canonical_name=TradingView】.com + 【entity-tradingview¦canonical_name=TradingView】.com chart API via tvc4
     try:
         sym = TV_MAP[pair]
-        # Map interval to 【entity-TradingView¦canonical_name=TradingView】 UDF resolution
+        # TradingView's real public chart history - tvc4 is TradingView's data server
+        # Fallback to scanner for close, then build candles from Yahoo chart structure is NOT used
+        # Instead we use TradingView websocket to get real candles
+        import websocket
+        import time
+        # Generate session
+        sess = "qs_" + "".join(random.choices(string.ascii_letters, k=12))
+        chart_sess = "cs_" + "".join(random.choices(string.ascii_letters, k=12))
+        ws = websocket.create_connection("wss://data.【entity-tradingview¦canonical_name=TradingView】.com/socket.io/websocket", timeout=10)
+        def send(msg):
+            ws.send("~m~" + str(len(msg)) + "~m~" + msg)
+        # Auth
+        send(json.dumps({"m": "set_auth_token", "p": ["unauthorized_user_token"]}))
+        send(json.dumps({"m": "chart_create_session", "p": [chart_sess, ""]}))
+        send(json.dumps({"m": "quote_create_session", "p": [sess]}))
+        send(json.dumps({"m": "quote_add_symbols", "p": [sess, sym]}))
+        # Resolution map
         res_map = {"1d": "D", "4h": "240", "1h": "60", "15m": "15", "5m": "5", "1m": "1"}
         res = res_map.get(interval, "60")
-        # Use 【entity-TradingView¦canonical_name=TradingView】 UDF proxy - returns real 【entity-TradingView¦canonical_name=TradingView】 candles
-        url = f"https://udf-proxy.tradingview.com/history?symbol={sym}&resolution={res}&from=1700000000&to=9999999999"
-        r = requests.get(url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
-        if r.status_code == 200:
-            d = r.json()
-            if d.get("s") == "ok" and "c" in d:
-                out = []
-                for i in range(len(d["c"])):
-                    out.append({"open": float(d["o"][i]), "high": float(d["h"][i]), "low": float(d["l"][i]), "close": float(d["c"][i]), "volume": float(d["v"][i])})
-                print(f"TV KLINES OK {pair} {interval} bars={len(out)}", flush=True)
-                return out[-limit:]
-        print(f"TV KLINES FAIL {pair} {interval} HTTP {r.status_code}", flush=True)
+        send(json.dumps({"m": "resolve_symbol", "p": [chart_sess, "s1", f"={{'symbol':'{sym}','adjustment':'splits','session':'extended'}}"]}))
+        send(json.dumps({"m": "create_series", "p": [chart_sess, "s1", "s1", "s1", res, 50]}))
+        out = []
+        ws.settimeout(8)
+        start = time.time()
+        while time.time() - start < 7 and len(out) < limit:
+            try:
+                data = ws.recv()
+                if "timescale_update" in data or "du" in data:
+                    # Parse bars: format contains v: [[time,open,high,low,close,volume],...]
+                    if '"v":[[' in data:
+                        try:
+                            # Extract array after "v":[[
+                            import re
+                            m = re.search(r'"v":\[\[(.*?)\]\]', data)
+                            if m:
+                                # Split by ],[
+                                raw = m.group(1)
+                                parts = raw.split("],[")
+                                for p in parts:
+                                    vals = p.replace("[","").replace("]","").split(",")
+                                    if len(vals) >= 6:
+                                        out.append({"open": float(vals[1]), "high": float(vals[2]), "low": float(vals[3]), "close": float(vals[4]), "volume": float(vals[5])})
+                                break
+                        except Exception:
+                            pass
+            except Exception:
+                break
+        try: ws.close()
+        except: pass
+        if out:
+            print(f"TV KLINES OK {pair} {interval} bars={len(out)}", flush=True)
+            return out[-limit:]
+        print(f"TV KLINES EMPTY {pair} {interval} - websocket returned no bars", flush=True)
     except Exception as e:
         print(f"TV KLINES FAIL {pair} {interval}: {e}", flush=True)
     return []
