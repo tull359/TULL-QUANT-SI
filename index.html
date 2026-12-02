@@ -24,6 +24,7 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 .bull{background:#00ff8822;color:#00ff88;border:1px solid #00ff88}
 .bear{background:#ff444422;color:#ff4444;border:1px solid #ff4444}
 .wait{background:#ffaa0022;color:#ffaa00;border:1px solid #ffaa00}
+.mode{background:#7b61ff22;color:#b8a6ff;border:1px solid #7b61ff}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .mini{background:#1a1a1a;border-radius:12px;padding:12px}
 .mini small{color:#888;font-size:11px}
@@ -37,13 +38,15 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 .levels{font-size:14px;line-height:1.9}
 .levels b{color:#00ff88}
 .reason{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;background:#0a0a0a;padding:10px;border-radius:10px}
+.entryBig{background:#00ff88;color:#000;font-size:22px;font-weight:900;text-align:center;padding:12px;border-radius:12px;margin-top:10px}
+.entryBig span{font-size:12px;font-weight:700;display:block;color:#003300}
 </style>
 </head>
 <body>
 
 <div class="header">
 <div class="logo">TULL <span>QUANT SI</span></div>
-<div class="sub">ICT • ORDER FLOW • TAKEPROFIT • 【entity-TRADINGVIEW¦canonical_name=TRADINGVIEW】</div>
+<div class="sub">ICT • ORDER FLOW • FOOTPRINT LEVEL • MODE B STRICT</div>
 </div>
 
 <div class="pairs" id="pairs">
@@ -60,7 +63,8 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 <div><div style="color:#888;font-size:12px" id="pairName">XAUUSD • Gold</div><div class="price" id="price">--</div></div>
 <div style="text-align:right"><div class="live"><div class="dot"></div> LIVE • 5s</div><div style="font-size:11px;color:#888;margin-top:6px" id="updated">Updating...</div></div>
 </div>
-<div class="row" style="margin-top:14px">
+<div class="row" style="margin-top:14px;gap:6px;flex-wrap:wrap">
+<span class="badge mode" id="modeBadge">--</span>
 <span class="badge wait" id="biasBadge">WAIT</span>
 <span class="badge wait" id="signalBadge">WAIT</span>
 <span style="font-weight:800" id="conf">CONF: --%</span>
@@ -68,7 +72,7 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 <div class="grid">
 <div class="mini"><small>BIAS</small><b id="bias">Waiting...</b></div>
 <div class="mini"><small>SIGNAL</small><b id="signal">Waiting...</b></div>
-<div class="mini"><small>ICT</small><b id="ict" style="font-size:13px">--</b></div>
+<div class="mini"><small>ICT SWEEP + OB</small><b id="ict" style="font-size:13px">--</b></div>
 <div class="mini"><small>ORDER FLOW</small><b id="orderflow" style="font-size:13px">--</b></div>
 </div>
 </div>
@@ -80,15 +84,16 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 </div>
 
 <div class="card">
-<h3 style="margin-bottom:8px">🎯 Entry / SL / TP</h3>
-<div class="levels">
+<h3 style="margin-bottom:8px">🎯 Entry / SL / TP — FOOTPRINT LEVEL, NOT ZONE</h3>
+<div class="entryBig" id="entryBig"><span>FOOTPRINT ENTRY LEVEL</span>--</div>
+<div class="levels" style="margin-top:10px">
 <div>Trigger: <b id="trigger">--</b></div>
-<div>Entry Zone: <b id="entry">--</b></div>
+<div>OB / Hidden Zone (Bias Only): <b id="entry" style="color:#ffaa00">--</b></div>
 <div>Stop Loss: <b style="color:#ff4444" id="sl">--</b></div>
 <div>Take Profit 1: <b id="tp1">--</b></div>
 <div>Take Profit 2: <b id="tp2">--</b></div>
 </div>
-<div class="reason" id="reason">Press CHECK SIGNAL NOW to get TradingView signal.</div>
+<div class="reason" id="reason">Press CHECK SIGNAL NOW to get signal.</div>
 <button class="btn" onclick="checkSignal()">CHECK SIGNAL NOW ⚡</button>
 </div>
 
@@ -104,7 +109,7 @@ function selectPair(p){
 }
 async function checkSignal(){
   try{
-    document.getElementById('reason').innerText='Checking TradingView...';
+    document.getElementById('reason').innerText='Checking...';
     const r=await fetch('/api/signal?pair='+currentPair);
     const d=await r.json();
     if(d.price && d.price!==0) document.getElementById('price').innerText=d.price.toLocaleString();
@@ -112,12 +117,21 @@ async function checkSignal(){
     document.getElementById('signal').innerText=d.signal_display||d.signal;
     document.getElementById('ict').innerText=d.ict||'--';
     document.getElementById('orderflow').innerText=d.orderflow||'--';
+    // MODE badge - SNIPER or SCALP from d.type
+    let modeTxt = '--';
+    if(d.type && d.type.includes('SNIPER')) modeTxt='SNIPER';
+    else if(d.type && d.type.includes('SCALP')) modeTxt='SCALP';
+    else if(d.type) modeTxt=d.type;
+    document.getElementById('modeBadge').innerText=modeTxt;
     document.getElementById('biasBadge').innerText=d.bias||'WAIT';
     document.getElementById('biasBadge').className='badge '+(d.bias&&d.bias.includes('BULL')?'bull':d.bias&&d.bias.includes('BEAR')?'bear':'wait');
     document.getElementById('signalBadge').innerText=d.signal||'WAIT';
-    document.getElementById('signalBadge').className='badge '+(d.signal==='ENTER NOW'?'bull':'wait');
+    const isClean = (d.signal && d.signal.includes('CLEAN'));
+    document.getElementById('signalBadge').className='badge '+(isClean ? (d.bias&&d.bias.includes('BEAR')?'bear':'bull') : 'wait');
     document.getElementById('conf').innerText='CONF: '+(d.conf||0)+'%';
     document.getElementById('trigger').innerText=d.trigger_display||d.trigger||'--';
+    // Entry Level - NOT zone
+    document.getElementById('entryBig').innerHTML='<span>FOOTPRINT ENTRY LEVEL</span>'+(d.entry_level||'-- WAIT FOR LEVEL --');
     document.getElementById('entry').innerText=(d.min_entry&&d.max_entry)?d.min_entry+' - '+d.max_entry:'--';
     document.getElementById('sl').innerText=d.sl||'--';
     document.getElementById('tp1').innerText=d.tp1||'--';
