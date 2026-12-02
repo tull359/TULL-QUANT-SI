@@ -3,7 +3,7 @@ import requests
 from trigger_tables import PAIR_INFO
 
 TV_MAP = {
-    "XAUUSD": "OANDA:XAUUSD",
+    "XAUUSD": "OANDA:XAUUSDu",
     "GBPUSD": "OANDA:GBPUSD",
     "EURUSD": "OANDA:EURUSD",
     "GBPJPY": "OANDA:GBPJPY",
