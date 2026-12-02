@@ -1,9 +1,17 @@
-# TULL QUANT SI - brain.py - FULL FILE - ICT SWEEP + OB + FOOTPRINT LEVEL ENTRY - MODE B STRICT
-import os
+# TULL QUANT SI - brain.py - FIXED - NO trigger_tables - ICT SWEEP + OB + FOOTPRINT
 import requests
-from trigger_tables import PAIR_INFO
 from price_feed import get_price
 from orderflow import get_wall_and_footprint_level, get_orderflow_summary
+
+PAIR_INFO = {
+    "XAUUSD": {"pip": 0.1, "decimals": 2},
+    "GBPUSD": {"pip": 0.0001, "decimals": 5},
+    "EURUSD": {"pip": 0.0001, "decimals": 5},
+    "GBPJPY": {"pip": 0.01, "decimals": 3},
+    "EURJPY": {"pip": 0.01, "decimals": 3},
+    "USDJPY": {"pip": 0.01, "decimals": 3},
+    "BTCUSD": {"pip": 1.0, "decimals": 2},
+}
 
 YAHOO_MAP = {
     "XAUUSD": "XAUUSD=X",
@@ -11,6 +19,7 @@ YAHOO_MAP = {
     "EURUSD": "EURUSD=X",
     "GBPJPY": "GBPJPY=X",
     "EURJPY": "EURJPY=X",
+    "USDJPY": "USDJPY=X",
     "BTCUSD": "BTC-USD",
 }
 
@@ -68,12 +77,12 @@ def find_order_block(candles, direction):
 
 def analyze(pair):
     price = get_price(pair)
-    info = PAIR_INFO[pair]
+    info = PAIR_INFO.get(pair, {"pip": 0.0001, "decimals": 5})
     pip = info["pip"]
     decimals = info["decimals"]
     flow_sum = get_orderflow_summary(pair)
 
-    if price is None:
+    if not price or price == 0:
         return {"pair": pair, "price": 0, "bias": "WAIT", "bias_display": "Waiting Price", "signal": "WAIT", "signal_display": "WAIT", "type": "NO PRICE", "trigger": "--", "trigger_display": "--", "reason": "No price", "conf": 0, "step": "WAIT FOR PRICE", "ict": "No price", "msnr": "--", "msnr_display": "--", "orderflow": "Not checked", "orderflow_status": "WAIT", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
 
     daily = get_klines(pair, "1d", 30)
@@ -96,7 +105,9 @@ def analyze(pair):
         mode = "SCALP"
     
     if not sweep:
-        return {"pair": pair, "price": price, "bias": "WAIT - No Sweep", "bias_display": "Wait Sweep", "signal": "WAIT", "signal_display": "WAIT", "type": "WAITING", "trigger": "--", "trigger_display": "--", "reason": f"No sweep yet. Daily/H4/1H/15m all waiting. Price {price} | Flow Buy {flow_sum['buy_pct']}%", "conf": 0, "step": "WAIT FOR LIQUIDITY SWEEP", "ict": "No Sweep - Daily/H4/1H/15m", "msnr": f"H4 High {max(c['high'] for c in h4):.2f} Low {min(c['low'] for c in h4):.2f}", "msnr_display": f"H4 High {max(c['high'] for c in h4):.2f} Low {min(c['low'] for c in h4):.2f}", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}% Imb {flow_sum['imb']}", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
+        h4_high = max(c['high'] for c in h4)
+        h4_low = min(c['low'] for c in h4)
+        return {"pair": pair, "price": price, "bias": "WAIT - No Sweep", "bias_display": "Wait Sweep", "signal": "WAIT", "signal_display": "WAIT", "type": "WAITING", "trigger": "--", "trigger_display": "--", "reason": f"No sweep yet. Daily/H4/1H/15m all waiting. Price {price} | Flow Buy {flow_sum['buy_pct']}%", "conf": 0, "step": "WAIT FOR LIQUIDITY SWEEP", "ict": "No Sweep - Daily/H4/1H/15m", "msnr": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "msnr_display": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "orderflow": f"Buy {flow_sum['buy_pct']}% Sell {flow_sum['sell_pct']}% Imb {flow_sum['imb']}", "orderflow_status": "WAIT", "delta": str(flow_sum["delta"]), "cvd": str(flow_sum["delta"]), "imb": str(flow_sum["imb"]), "footprint": flow_sum, "min_entry": None, "max_entry": None, "entry_level": None, "sl": None, "tp1": None, "tp2": None}
 
     direction = sweep["direction"]
     bias = "BULLISH" if direction == 1 else "BEARISH"
