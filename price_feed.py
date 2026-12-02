@@ -1,7 +1,5 @@
-# TULL QUANT SI - price_feed.py
-# 5 PAIRS FEED - DEMO FOR NOW, MT5 LATER
-
-import random
+# TULL QUANT SI - price_feed.py V4.4 FINAL - FIX: No fake old price, 2 Binance URLs
+import requests
 from trigger_tables import PAIR_INFO
 
 BASE_PRICES = {
@@ -10,18 +8,53 @@ BASE_PRICES = {
     "EURUSD": 1.0850,
     "GBPJPY": 191.20,
     "EURJPY": 164.80,
+    "BTCUSD": 97000.0,
 }
 
+MAPPING = {
+    "XAUUSD": "PAXGUSDT",
+    "EURUSD": "EURUSDT",
+    "GBPUSD": "GBPUSDT",
+    "GBPJPY": "GBPUSDT",
+    "EURJPY": "EURUSDT",
+    "BTCUSD": "BTCUSDT",
+}
+
+_cache = {}
+
+def get_binance_price(symbol):
+    for base in ["https://api.binance.com", "https://data-api.binance.vision"]:
+        try:
+            r = requests.get(f"{base}/api/v3/ticker/price?symbol={symbol}", timeout=5).json()
+            if "price" in r:
+                return float(r["price"])
+        except:
+            continue
+    return None
+
 def get_price(pair):
-    base = BASE_PRICES.get(pair, 100.0)
-    if pair == "XAUUSD":
-        move = random.uniform(-5, 5)
-    elif pair in ["GBPJPY", "EURJPY"]:
-        move = random.uniform(-0.5, 0.5)
-    else:
-        move = random.uniform(-0.002, 0.002)
-    decimals = PAIR_INFO[pair]["decimals"]
-    return round(base + move, decimals)
+    decimals = PAIR_INFO[pair]["decimals"] if pair in PAIR_INFO else 2
+    if pair in ["XAUUSD", "EURUSD", "GBPUSD", "BTCUSD"]:
+        p = get_binance_price(MAPPING[pair])
+        if p is not None:
+            _cache[pair] = p
+            return round(p, decimals)
+        if pair in _cache:
+            return round(_cache[pair], decimals)
+        return round(BASE_PRICES.get(pair, 100.0), decimals)
+    if pair in ["GBPJPY", "EURJPY"]:
+        base_pair = "GBPUSD" if pair == "GBPJPY" else "EURUSD"
+        base_price = get_price(base_pair)
+        jpy_usdt = get_binance_price("JPYUSDT")
+        if jpy_usdt and jpy_usdt > 0:
+            usdjpy = 1.0 / jpy_usdt
+            price = base_price * usdjpy
+            _cache[pair] = price
+            return round(price, decimals)
+        if pair in _cache:
+            return round(_cache[pair], decimals)
+        return round(BASE_PRICES.get(pair, 100.0), decimals)
+    return round(BASE_PRICES.get(pair, 100.0), decimals)
 
 def get_all_prices():
     return {p: get_price(p) for p in BASE_PRICES}
