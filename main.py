@@ -1,4 +1,4 @@
-# TULL QUANT SI - main.py - FULL FILE - MODE B STRICT
+# TULL QUANT SI - main.py - FIXED
 import os
 from flask import Flask, jsonify, request, render_template_string
 from price_feed import get_price, get_all_prices
@@ -6,7 +6,7 @@ from brain import analyze
 
 app = Flask(__name__)
 
-PAIRS = ["XAUUSD", "EURUSD", "GBPUSD", "EURJPY", "GBPJPY", "BTCUSD"]
+PAIRS = ["XAUUSD", "EURUSD", "GBPUSD", "EURJPY", "GBPJPY", "USDJPY", "BTCUSD"]
 
 def load_html():
     if os.path.exists("index.html"):
@@ -43,4 +43,5 @@ def price():
     return jsonify({"pair": pair, "price": get_price(pair)})
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
