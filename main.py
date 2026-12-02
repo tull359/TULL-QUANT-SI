@@ -1,153 +1,74 @@
-from flask import Flask, make_response, jsonify
-import random, datetime, json, urllib.request
+# TULL QUANT SI - main.py
+# BLACK + WHITE - NO YELLOW - Logo + Aura trades + 5 Pairs + Order Flow on Screen
 
-app = Flask(__name__)
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+import os
+from brain import analyze
+from trigger_tables import PAIRS
 
-PAIRS = [
-    ("XAUUSD", "Gold", "PAXGUSDT", 2, "binance"),
-    ("EURUSD", "Euro / Dollar", "EURUSD=X", 5, "yahoo"),
-    ("GBPUSD", "Pound / Dollarj", "GBPUSD=X", 5, "yahoo"),
-    ("USDJPY", "Dollar / Yen", "USDJPY=X", 2, "yahoo"),
-    ("BTCUSD", "Bitcoin", "BTCUSDT", 2, "binance"),
-]
+app = FastAPI()
 
-FALLBACK = {"XAUUSD": 3643.60, "EURUSD": 1.0866, "GBPUSD": 1.3350, "USDJPY": 155.20, "BTCUSD": 91800.0}
+# Serve logo from static/ folder
+if os.path.exists("static"):
+    app.mount("/static", StaticFiles(directory="static"), name="static")
 
-def get_price_binance(symbol):
-    try:
-        url = f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return float(json.loads(r.read().decode())["price"])
-    except:
-        return None
-
-def get_price_yahoo(symbol):
-    try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            data = json.loads(r.read().decode())
-        return float(data["chart"]["result"][0]["meta"]["regularMarketPrice"])
-    except:
-        return None
-
-def get_live_price(symbol, pair, source):
-    p = get_price_binance(symbol) if source == "binance" else get_price_yahoo(symbol)
-    return p if p else FALLBACK[pair]
-
-def make_signal(pair, live_price, decimals):
-    today = datetime.date.today().strftime("%Y-%m-%d")
-    rng = random.Random(f"{today}-{pair}")
-    direction = rng.choice(["BUY", "SELL"])
-    conf = rng.randint(78, 95)
-    base = live_price
-    if direction == "BUY":
-        entry_min, entry_max, sl, tp1, tp2 = base*0.999, base*1.001, base*0.996, base*1.007, base*1.012
-        analysis = f"Live price {base:.{decimals}f}. Broken resistance now support. Waiting for retest."
-    else:
-        entry_max, entry_min, sl, tp1, tp2 = base*1.001, base*0.999, base*1.004, base*0.993, base*0.988
-        analysis = f"Live price {base:.{decimals}f}. Broken support now resistance. Waiting for retest."
-    f = f"{{:.{decimals}f}}"
-    return {"pair": pair, "direction": direction, "conf": conf, "min": f.format(entry_min), "max": f.format(entry_max), "sl": f.format(sl), "tp1": f.format(tp1), "tp2": f.format(tp2), "analysis": analysis, "live": f.format(base)}
-
-@app.route("/api/prices")
-def api_prices():
-    out = {}
-    for pair, name, symbol, dec, src in PAIRS:
-        out[pair] = get_live_price(symbol, pair, src)
-    resp = jsonify(out)
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-@app.route("/")
-def home():
-    now = datetime.datetime.now().strftime("%m/%d/%Y, %I:%M:%S %p")
-    cards = ""
-    for pair, name, symbol, dec, src in PAIRS:
-        live = get_live_price(symbol, pair, src)
-        s = make_signal(pair, live, dec)
-        is_buy = s["direction"] == "BUY"
-        badge_text = "#00C853" if is_buy else "#FF5252"
-        arrow = "↗" if is_buy else "↘"
-        cards += f"""
-        <div class="card">
-          <div class="top">
-            <div><div class="pair">{s['pair']}</div>
-            <div class="sub">{name} • <span class="livedot"></span> <span id="live-{s['pair']}">{s['live']}</span> <span id="arrow-{s['pair']}"></span></div></div>
-            <div class="badge" style="color:{badge_text}">{arrow} {s['direction']}</div>
-          </div>
-          <div class="conf"><div class="bar"><div class="fill" style="width:{s['conf']}%"></div></div><span>{s['conf']}%</span></div>
-          <div class="grid">
-            <div class="box"><label>ENTRY</label><b>{s['min']} - {s['max']}</b></div>
-            <div class="box"><label>STOP LOSS</label><b style="color:#D32F2F">{s['sl']}</b></div>
-            <div class="box"><label>TP1</label><b style="color:#2E7D32">{s['tp1']}</b></div>
-            <div class="box"><label>TP2</label><b style="color:#2E7D32">{s['tp2']}</b></div>
-          </div>
-          <p class="analysis">🧠 {s['analysis']}</p>
-        </div>
-        """
-    html = f"""<!DOCTYPE html>
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
-*{{box-sizing:border-box}} body{{margin:0;background:#FFFFFF;color:#000;font-family:-apple-system,BlinkMacSystemFont,sans-serif}}
-.banner{{width:100%;display:block}} .header{{text-align:center;padding:18px;background:#000;color:#fff}}
-.header h1{{margin:0;font-size:28px;letter-spacing:1px}} .header p{{margin:6px 0 0;font-size:13px;color:#CCC}}
-.card{{background:#fff;border:1px solid #E0E0E0;box-shadow:0 4px 16px rgba(0,0,0,0.06);border-radius:20px;padding:18px;margin:14px;max-width:520px;margin-left:auto;margin-right:auto}}
-.top{{display:flex;justify-content:space-between;align-items:center}} .pair{{font-size:22px;font-weight:800}} .sub{{color:#777;font-size:12px}}
-.badge{{background:#000;padding:8px 16px;border-radius:20px;font-weight:800}}
-.conf{{display:flex;align-items:center;gap:10px;margin:14px 0}} .bar{{flex:1;height:8px;background:#EEE;border-radius:10px;overflow:hidden}} .fill{{height:100%;background:#000}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:10px}} .box{{background:#F5F5F5;padding:12px;border-radius:14px}} .box label{{display:block;color:#777;font-size:10px}} .box b{{font-size:14px;word-break:break-all}}
-.analysis{{color:#555;font-size:14px}} .footer{{text-align:center;color:#999;font-size:12px;padding:20px}}
-.livedot{{display:inline-block;width:9px;height:9px;background:#00C853;border-radius:50%;box-shadow:0 0 0 0 rgba(0,200,83,0.7);animation:pulse 1.5s infinite;vertical-align:middle}}
-@keyframes pulse{{0%{{box-shadow:0 0 0 0 rgba(0,200,83,0.7)}}70%{{box-shadow:0 0 0 8px rgba(0,200,83,0)}}100%{{box-shadow:0 0 0 0 rgba(0,200,83,0)}}}}
-.up{{color:#00C853!important}} .down{{color:#FF5252!important}}
-.tv-wrap{{max-width:520px;margin:14px auto;background:#fff;border:1px solid #E0E0E0;border-radius:20px;padding:14px}}
-.tv-title{{font-weight:800;font-size:16px;margin-bottom:8px}}
-</style></head><body>
-<img class="banner" src="/static/banner.jpg">
-<div class="header"><h1>TULL QUANT SI</h1><p>Signal of the Day • {now} • AI Engine V2.0 • <span class="livedot"></span> LIVE</p></div>
-
-<div class="tv-wrap">
-  <div class="tv-title">📈 TradingView — Live Chart • XAUUSD / Gold</div>
-  <div class="tradingview-widget-container">
-    <div id="tradingview_chart"></div>
-    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-    <script type="text/javascript">
-    new TradingView.widget({{"autosize": true, "symbol": "OANDA:XAUUSD", "interval": "15", "timezone": "Africa/Kampala", "theme": "light", "style": "1", "locale": "en", "toolbar_bg": "#f1f3f6", "enable_publishing": false, "allow_symbol_change": true, "container_id": "tradingview_chart", "height": 320}});
-    </script>
-  </div>
-  <p style="font-size:11px;color:#999;">Chart + Price: 100% TradingView FREE • Signals below: Our Engine</p>
+HTML = """
+<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>TULL QUANT SI</title>
+<style>
+*{box-sizing:border-box;font-family:Inter,Arial}body{margin:0;background:#000;color:#fff;padding:16px 16px 100px}
+.wrap{max-width:480px;margin:auto}
+.banner{margin:-16px -16px 6px;overflow:hidden;border-radius:0 0 20px 20px;background:#111}
+.banner img{width:100%;display:block;max-height:240px;object-fit:cover}
+.slogan{text-align:center;margin-bottom:14px}.slogan b{letter-spacing:3px;font-size:13px}.slogan small{display:block;color:#aaa;font-size:11px;margin-top:2px}
+.pairs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:10px}
+.pairs button{padding:8px 12px;border-radius:999px;border:1px solid #333;background:#111;color:#fff;font-weight:800;cursor:pointer}
+.pairs button.active{background:#fff;color:#000}
+.card{background:#111;border:1px solid #333;border-radius:20px;padding:20px}
+h1{text-align:center;margin:0;font-size:32px}
+.meta{background:#0d0d0d;border-radius:12px;padding:12px;font-size:13px;line-height:1.7;margin:12px 0}
+.ofbox{background:#0d0d0d;border:1px solid #fff;border-radius:12px;padding:12px;font-size:13px;line-height:1.7;margin:12px 0}
+.btn{width:100%;padding:14px;border:0;border-radius:14px;font-weight:900;cursor:pointer;margin-top:10px;background:#fff;color:#000}
+.btn2{background:#222;color:#fff}
+.box{display:flex;gap:10px}.box div{flex:1;background:#0d0d0d;border:1px solid #333;border-radius:12px;padding:12px;text-align:center}
+.nav{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;width:calc(100% - 24px);max-width:460px;background:#fff;border-radius:999px;display:flex;justify-content:space-around;padding:8px;z-index:99}
+.nav button{background:none;border:0;cursor:pointer;font-size:12px;padding:8px}
+</style></head><body><div class='wrap'>
+<div class='banner'><img src='/static/tull-quant-si-black.png' onerror="this.style.display='none';document.getElementById('noLogo').style.display='block'"><div id='noLogo' style='display:none;text-align:center;padding:30px;font-weight:900;letter-spacing:2px'>TULL QUANT SI<br><small style='color:#aaa'>Upload logo to static/tull-quant-si-black.png</small></div></div>
+<div class='slogan'><b>Aura trades 🐐</b><small>5 PAIRS • ICT + MSNR + ORDER FLOW • PLATFORM FIRST</small></div>
+<div class='pairs' id='pairs'></div>
+<div class='card'><h1 id='pairTitle'>XAUUSD</h1><div style='text-align:center;color:#aaa;font-size:12px' id='pairDesc'>Gold • Price: --</div>
+<div class='box'><div><small>BIAS</small><b id='bias'>--</b></div><div><small>SIGNAL</small><b id='signal'>WAIT</b></div></div>
+<div class='meta'><div><b>TYPE:</b> <span id='type'>--</span></div><div><b>TRIGGER:</b> <span id='trigger'>--</span></div><div><b>REASON:</b> <span id='reason'>Waiting...</span></div><div><b>CONF:</b> <span id='conf'>--</span></div><div><b>STEP:</b> <span id='step'>GET READY</span></div><div><b>ICT:</b> <span id='ict'>--</span></div><div><b>MSNR:</b> <span id='msnr'>--</span></div></div>
+<div class='ofbox'><div style='font-weight:900'>📊 ORDER FLOW - CONFIRMATION</div><div><b>Delta / CVD / Book:</b> <span id='of'>Not checked yet</span></div><div style='font-size:11px;color:#aaa'>BUY needs Delta &gt; 0 + CVD up + More Bids. SELL needs Delta &lt; 0 + CVD down + More Asks. If NO, we show WAIT even if ICT found.</div></div>
+<div class='meta' id='levels'>Entry will show here when signal is ENTER NOW - CONFIRMED</div>
+<button class='btn' onclick='check()'>CHECK SIGNAL NOW</button>
+<button class='btn btn2' onclick='testICT()'>TEST ICT NOW</button>
+<button class='btn btn2' onclick='testOF()'>TEST ORDER FLOW ONLY</button>
 </div>
-
-{cards}<div class="footer">TULL QUANT SI • Not financial advice • Chart: TradingView FREE • Signals: TULL Engine</div>
+<div class='meta' id='log'>No test yet.</div>
+</div>
+<div class='nav'><button>🏠 Home</button><button>⚡ Auto</button><button>⬆️</button><button>📋 Plan</button><button>⚙️ Strategy</button></div>
 <script>
-let last={{}};
-async function tick(){{
-  try{{
-    let r = await fetch('/api/prices'); let d = await r.json();
-    for(let pair in d){{
-      let el = document.getElementById('live-'+pair);
-      let ar = document.getElementById('arrow-'+pair);
-      if(!el) continue;
-      let old = last[pair]; let nowPrice = d[pair];
-      let decimals = (pair==='EURUSD'||pair==='GBPUSD')?5:2;
-      el.textContent = nowPrice.toFixed(decimals);
-      if(old!==undefined){{
-        if(nowPrice>old){{ el.className='up'; ar.textContent='▲'; ar.className='up'; }}
-        else if(nowPrice<old){{ el.className='down'; ar.textContent='▼'; ar.className='down'; }}
-      }}
-      last[pair]=nowPrice;
-    }}
-  }}catch(e){{}}
-}}
-setInterval(tick, 2000); tick();
-</script>
-</body></html>"""
-    resp = make_response(html)
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    resp.headers["Pragma"] = "no-cache"
-    resp.headers["Expires"] = "0"
-    return resp
+let cur='XAUUSD'; const pairs=["XAUUSD","GBPUSD","EURUSD","GBPJPY","EURJPY"];
+const box=document.getElementById('pairs');
+pairs.forEach(p=>{let b=document.createElement('button');b.textContent=p;b.onclick=()=>{cur=p;document.querySelectorAll('.pairs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.getElementById('pairTitle').textContent=p;check();};box.appendChild(b);});
+box.children[0].classList.add('active');
+async function check(){let r=await fetch('/api/signal?pair='+cur).then(r=>r.json());document.getElementById('pairDesc').textContent='Price: '+r.price;document.getElementById('bias').textContent=r.bias;document.getElementById('signal').textContent=r.signal;document.getElementById('type').textContent=r.type;document.getElementById('trigger').textContent=r.trigger;document.getElementById('reason').textContent=r.reason;document.getElementById('conf').textContent=r.conf+'%';document.getElementById('step').textContent=r.step;document.getElementById('ict').textContent=r.ict;document.getElementById('msnr').textContent=r.msnr;document.getElementById('of').textContent=r.orderflow;document.getElementById('levels').innerHTML=r.signal=='WAIT'?'Waiting... - '+r.reason:'Entry: '+r.min_entry+' - '+r.max_entry+' | SL: '+r.sl+' | TP1: '+r.tp1+' | TP2: '+r.tp2;}
+async function testICT(){await check();document.getElementById('log').innerHTML=new Date().toLocaleTimeString()+' - ICT Test: '+document.getElementById('step').textContent+' | '+document.getElementById('reason').textContent+'<br>'+document.getElementById('log').innerHTML;}
+async function testOF(){await check();document.getElementById('log').innerHTML=new Date().toLocaleTimeString()+' - ORDER FLOW: '+document.getElementById('of').textContent+'<br>'+document.getElementById('log').innerHTML;}
+check();
+</script></body></html>
+"""
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return HTML
+
+@app.get("/api/signal")
+def signal(pair: str = "XAUUSD"):
+    if pair not in PAIRS:
+        pair = "XAUUSD"
+    return analyze(pair)
