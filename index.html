@@ -6,50 +6,56 @@
 <title>TULL QUANT SI</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
-body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
-.header{text-align:center;padding:14px 0 8px;border-bottom:1px solid #222}
-.logo{font-size:28px;font-weight:900;letter-spacing:2px}
-.logo span{color:#00ff88}
+body{background:#f2f2f2;color:#111;padding:12px;padding-bottom:40px}
+.header{text-align:center;padding:14px 0 8px;background:#fff;border-radius:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.06)}
+.logo{font-size:28px;font-weight:900;letter-spacing:2px;color:#111}
+.logo span{color:#00b96f}
 .sub{color:#888;font-size:12px;margin-top:4px;letter-spacing:1px}
-.pairs{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
-.pair-btn{background:#1a1a1a;border:1px solid #333;color:#fff;padding:10px 16px;border-radius:20px;white-space:nowrap;cursor:pointer;font-weight:700}
-.pair-btn.active{background:#00ff88;color:#000;border-color:#00ff88}
-.card{background:#111;border:1px solid #222;border-radius:16px;padding:16px;margin-bottom:12px}
+.pairs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px}
+.pair-btn{background:#fff;border:1px solid #e5e5e5;color:#111;padding:10px 16px;border-radius:20px;white-space:nowrap;cursor:pointer;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,0.05)}
+.pair-btn.active{background:#111;color:#fff;border-color:#111}
+.card{background:#fff;border:1px solid #eee;border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 2px 10px rgba(0,0,0,0.06)}
 .row{display:flex;justify-content:space-between;align-items:center}
-.price{font-size:36px;font-weight:900}
-.live{color:#00ff88;font-size:12px;display:flex;align-items:center;gap:6px}
-.dot{width:10px;height:10px;background:#00ff88;border-radius:50%;animation:pulse 1s infinite}
+.price{font-size:36px;font-weight:900;color:#111}
+.live{color:#00b96f;font-size:12px;display:flex;align-items:center;gap:6px;font-weight:700}
+.dot{width:10px;height:10px;background:#00b96f;border-radius:50%;animation:pulse 1s infinite}
 @keyframes pulse{0%{opacity:1}50%{opacity:.3}100%{opacity:1}}
-.badge{padding:6px 12px;border-radius:20px;font-weight:800;font-size:13px}
-.bull{background:#00ff8822;color:#00ff88;border:1px solid #00ff88}
-.bear{background:#ff444422;color:#ff4444;border:1px solid #ff4444}
-.wait{background:#ffaa0022;color:#ffaa00;border:1px solid #ffaa00}
-.mode{background:#7b61ff22;color:#b8a6ff;border:1px solid #7b61ff}
+.badge{padding:7px 13px;border-radius:20px;font-weight:800;font-size:13px}
+.bull{background:#111;color:#fff}
+.bear{background:#111;color:#fff}
+.wait{background:#f5f5f5;color:#888;border:1px solid #eee}
+.mode{background:#111;color:#fff}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.mini{background:#1a1a1a;border-radius:12px;padding:12px}
-.mini small{color:#888;font-size:11px}
-.mini b{font-size:16px;display:block;margin-top:4px}
-.btn{width:100%;background:#00ff88;color:#000;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
+.mini{background:#f5f5f5;border-radius:12px;padding:12px}
+.mini small{color:#888;font-size:11px;font-weight:700}
+.mini b{font-size:15px;display:block;margin-top:4px;color:#111}
+.btn{width:100%;background:#111;color:#fff;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
 .btn:active{transform:scale(.98)}
 .fbar{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:8px 0}
-.fbuy{background:#00ff88;color:#000;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+.fbuy{background:#00b96f;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
 .fsell{background:#ff4444;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
-.levels{font-size:14px;line-height:1.9}
-.levels b{color:#00ff88}
-.reason{font-size:13px;color:#aaa;line-height:1.6;margin-top:10px;background:#0a0a0a;padding:10px;border-radius:10px}
-.entryBig{background:#00ff88;color:#000;font-size:22px;font-weight:900;text-align:center;padding:12px;border-radius:12px;margin-top:10px}
-.entryBig span{font-size:12px;font-weight:700;display:block;color:#003300}
+.levels{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.levelBox{background:#f5f5f5;border-radius:12px;padding:12px}
+.levelBox small{color:#888;font-size:11px;font-weight:700}
+.levelBox b{font-size:16px;display:block;margin-top:4px;color:#111}
+.levelBox b.red{color:#e11d48}
+.levelBox b.green{color:#15803d}
+.reason{font-size:13px;color:#555;line-height:1.6;margin-top:10px;background:#f9f9f9;padding:10px;border-radius:10px}
+.entryBig{background:#111;color:#fff;font-size:22px;font-weight:900;text-align:center;padding:14px;border-radius:14px;margin-top:10px}
+.entryBig span{font-size:12px;font-weight:700;display:block;color:#aaa;margin-bottom:4px}
+.confBar{height:8px;background:#eee;border-radius:10px;overflow:hidden;flex:1;margin:0 10px}
+.confFill{height:100%;background:#111}
 </style>
 </head>
 <body>
 
 <div class="header">
-<img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" style="width:95px;height:95px;border-radius:50%;object-fit:cover;margin-bottom:8px;border:2px solid #00ff88">
+<img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" style="width:85px;height:85px;border-radius:50%;object-fit:cover;margin-bottom:6px;border:2px solid #00b96f">
 <div class="logo">TULL <span>QUANT SI</span></div>
 <div class="sub">ICT • ORDER FLOW • FOOTPRINT LEVEL • MODE B STRICT</div>
 </div>
 
-<div class="pairs" id="pairs">
+<div class="pairs">
 <button class="pair-btn active" onclick="selectPair('XAUUSD')">XAUUSD • Gold</button>
 <button class="pair-btn" onclick="selectPair('GBPUSD')">GBPUSD</button>
 <button class="pair-btn" onclick="selectPair('EURUSD')">EURUSD</button>
@@ -67,6 +73,9 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 <span class="badge mode" id="modeBadge">--</span>
 <span class="badge wait" id="biasBadge">WAIT</span>
 <span class="badge wait" id="signalBadge">WAIT</span>
+</div>
+<div class="row" style="margin-top:12px">
+<div class="confBar"><div class="confFill" id="confFill" style="width:0%"></div></div>
 <span style="font-weight:800" id="conf">CONF: --%</span>
 </div>
 <div class="grid">
@@ -78,21 +87,21 @@ body{background:#0a0a0a;color:#fff;padding:12px;padding-bottom:40px}
 </div>
 
 <div class="card">
-<h3 style="margin-bottom:8px">📊 Footprint • Order Flow</h3>
+<h3 style="margin-bottom:8px;color:#111">📊 Footprint • Order Flow</h3>
 <div class="fbar"><div class="fbuy" id="buyBar" style="width:50%">BUY 50%</div><div class="fsell" id="sellBar" style="width:50%">SELL 50%</div></div>
-<div class="row" style="font-size:13px;color:#aaa"><span>Delta: <b style="color:#fff" id="delta">0</b></span><span>CVD: <b style="color:#fff" id="cvd">0</b></span><span>Imb: <b style="color:#fff" id="imb">1.0</b></span></div>
+<div class="row" style="font-size:13px;color:#888"><span>Delta: <b style="color:#111" id="delta">0</b></span><span>CVD: <b style="color:#111" id="cvd">0</b></span><span>Imb: <b style="color:#111" id="imb">1.0</b></span></div>
 </div>
 
 <div class="card">
-<h3 style="margin-bottom:8px">🎯 Entry / SL / TP — FOOTPRINT LEVEL, NOT ZONE</h3>
+<h3 style="margin-bottom:8px;color:#111">🎯 Entry / SL / TP — FOOTPRINT LEVEL</h3>
 <div class="entryBig" id="entryBig"><span>FOOTPRINT ENTRY LEVEL</span>--</div>
-<div class="levels" style="margin-top:10px">
-<div>Trigger: <b id="trigger">--</b></div>
-<div>OB / Hidden Zone (Bias Only): <b id="entry" style="color:#ffaa00">--</b></div>
-<div>Stop Loss: <b style="color:#ff4444" id="sl">--</b></div>
-<div>Take Profit 1: <b id="tp1">--</b></div>
-<div>Take Profit 2: <b id="tp2">--</b></div>
+<div class="levels">
+<div class="levelBox"><small>OB / ZONE (Bias Only)</small><b id="entry" style="color:#111">--</b></div>
+<div class="levelBox"><small>STOP LOSS</small><b class="red" id="sl">--</b></div>
+<div class="levelBox"><small>TAKE PROFIT 1</small><b class="green" id="tp1">--</b></div>
+<div class="levelBox"><small>TAKE PROFIT 2</small><b class="green" id="tp2">--</b></div>
 </div>
+<div style="font-size:13px;color:#888;margin-top:10px">Trigger: <b style="color:#111" id="trigger">--</b></div>
 <div class="reason" id="reason">Press CHECK SIGNAL NOW to get signal.</div>
 <button class="btn" onclick="checkSignal()">CHECK SIGNAL NOW ⚡</button>
 </div>
@@ -123,11 +132,9 @@ async function checkSignal(){
     else if(d.type) modeTxt=d.type;
     document.getElementById('modeBadge').innerText=modeTxt;
     document.getElementById('biasBadge').innerText=d.bias||'WAIT';
-    document.getElementById('biasBadge').className='badge '+(d.bias&&d.bias.includes('BULL')?'bull':d.bias&&d.bias.includes('BEAR')?'bear':'wait');
     document.getElementById('signalBadge').innerText=d.signal||'WAIT';
-    const isClean=(d.signal && d.signal.includes('CLEAN'));
-    document.getElementById('signalBadge').className='badge '+(isClean ? (d.bias&&d.bias.includes('BEAR')?'bear':'bull') : 'wait');
     document.getElementById('conf').innerText='CONF: '+(d.conf||0)+'%';
+    document.getElementById('confFill').style.width=(d.conf||0)+'%';
     document.getElementById('trigger').innerText=d.trigger_display||d.trigger||'--';
     document.getElementById('entryBig').innerHTML='<span>FOOTPRINT ENTRY LEVEL</span>'+(d.entry_level||'-- WAIT FOR LEVEL --');
     document.getElementById('entry').innerText=(d.min_entry&&d.max_entry)?d.min_entry+' - '+d.max_entry:'--';
