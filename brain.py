@@ -1,4 +1,4 @@
-# TULL QUANT SI - brain.py - ICT + SMC V4 - LONG + MINOR BOTH SHOW
+# TULL QUANT SI - brain.py - ICT + SMC V5 - MAJOR + MINOR BOTH IN ONE BOX
 # ICT ANALYSE: D1 Bias > H4 Sweep > H1 OB / H4 Bias > H1 Sweep > M15 OB
 # SMC ENTER: ChoCH (close) + FVG 50% + OB Score (BOS xxx, Momentum xxx, Liquidity xxx, Imbalance xx, Sweep xx, Inducement x)
 import requests
@@ -194,19 +194,18 @@ def analyze(pair):
             reason = f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high} Score {ob_score}/12 | Waiting {exec_label} ChoCH | {fvg_note}"
         return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": f"{mode} ICT+SMC", "trigger": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "reason": reason, "conf": conf, "step": signal, "ict": f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high}", "smc": f"Score {ob_score}/12 | {choch_note} | {fvg_note}", "choch": choch_note, "fvg": fvg_note, "ob_score": ob_score, "msnr": f"OB {zone_low}-{zone_high} | Entry {entry}", "msnr_display": f"OB {zone_low}-{zone_high} | Entry {entry}", "orderflow": "ICT+SMC - No Orderflow", "orderflow_status": "BULLISH" if direction==1 else "BEARISH", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": zone_low, "max_entry": zone_high, "entry_level": entry, "sl": sl, "tp1": tp1, "tp2": tp2}
 
-    # --- LONG: D1 > H4 Sweep ---
+    # --- MAJOR: D1 > H4 Sweep ---
     long_setup = None
     if d1_bias is not None:
         s = detect_sweep(h4)
         if s and s["direction"] == d1_bias:
-            long_setup = build("LONG D1>H4>H1>M15", d1_bias, f"D1 {d1_label}", s, h1, m15, "M15")
+            long_setup = build("MAJOR D1>H4>H1>M15", d1_bias, f"D1 {d1_label}", s, h1, m15, "M15")
 
     # --- MINOR: H4 > H1 Sweep, OR if H4 is Consolidation use H1 Bias as fallback (LOOSER) ---
     minor_setup = None
     minor_bias_dir = h4_bias
     minor_bias_label = f"H4 {h4_label}"
     if minor_bias_dir is None:
-        # LOOSER MINOR: H4 consolidation -> use H1 bias so MINOR can still form
         minor_bias_dir = h1_bias
         minor_bias_label = f"H4 Consolidation -> H1 {h1_label} (Loose MINOR)"
     if minor_bias_dir is not None:
@@ -214,11 +213,8 @@ def analyze(pair):
         if s and s["direction"] == minor_bias_dir:
             minor_setup = build("MINOR H4>H1>M15>M5", minor_bias_dir, minor_bias_label, s, m15, m5, "M5")
         elif s:
-            # Even if sweep opposite to bias, keep it as WAIT so frontend shows why MINOR is waiting
             minor_setup = build("MINOR H4>H1>M15>M5", s["direction"], f"H1 Sweep {s['type']}", s, m15, m5, "M5")
 
-    # --- NEW: Return BOTH, not just one. Keep old fields for backwards compat ---
-    # Primary = LONG if it exists, else MINOR, else WAIT
     primary = long_setup or minor_setup
     if not primary:
         h4_high = max(c['high'] for c in h4)
@@ -231,14 +227,13 @@ def analyze(pair):
         return base
 
     result = dict(primary)
-    # Attach both setups so frontend can show LONG + MINOR boxes
     result["long"] = long_setup
     result["minor"] = minor_setup
     result["long_signal"] = long_setup["signal"] if long_setup else "WAIT - No Sweep"
     result["long_entry"] = long_setup["entry_level"] if long_setup else None
     result["long_bias"] = long_setup["bias"] if long_setup else f"D1 {d1_label}"
     result["long_conf"] = long_setup["conf"] if long_setup else 0
-    result["long_reason"] = long_setup["reason"] if long_setup else "No LONG sweep yet"
+    result["long_reason"] = long_setup["reason"] if long_setup else "No MAJOR sweep yet"
     result["long_sl"] = long_setup["sl"] if long_setup else None
     result["long_tp1"] = long_setup["tp1"] if long_setup else None
     result["long_tp2"] = long_setup["tp2"] if long_setup else None
