@@ -39,7 +39,7 @@ h1{text-align:center;margin:0;font-size:32px;color:#000}
 <div class='pairs' id='pairs'></div>
 <div class='card'><h1 id='pairTitle'>XAUUSD</h1><div style='text-align:center;color:#666;font-size:12px' id='pairDesc'>Gold • Price: --</div>
 <div class='box' style='margin-top:12px'><div><small>BIAS</small><b id='bias'>--</b></div><div><small>SIGNAL</small><b id='signal'>WAIT</b></div></div>
-<div class='sniper' id='m30Box'><div style='font-weight:900'>⚡ M30 SIGNAL - VICKY MODE + SMA FILTER</div><div id='m30Text'>Waiting M30...</div></div>
+<div class='sniper' id='m30Box'><div style='font-weight:900'>⚡ M30 SIGNAL - TULL 🐐 MODE + SMA FILTER</div><div id='m30Text'>Waiting M30...</div></div>
 <div class='meta'><div><b>TYPE:</b> <span id='type'>--</span></div><div><b>TRIGGER:</b> <span id='trigger'>--</span></div><div><b>REASON:</b> <span id='reason'>Waiting...</span></div><div><b>CONF:</b> <span id='conf'>--</span></div><div><b>STEP:</b> <span id='step'>GET READY</span></div><div><b>ICT:</b> <span id='ict'>--</span></div><div><b>MSNR:</b> <span id='msnr'>--</span></div></div>
 <div class='ofbox'><div style='font-weight:900'>📊 ORDER FLOW + SMA FILTER</div><div><b>Delta / TAP:</b> <span id='of'>Not checked yet</span></div></div>
 <div class='meta' id='levels'>Entry will show here when signal is SNIPER / ENTER NOW</div>
