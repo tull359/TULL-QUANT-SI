@@ -1,17 +1,16 @@
-# TULL QUANT SI - brain.py V10 - ICT + M30 SNIPER + SMA FILTER + GOLD + BTC
+# TULL QUANT SI - brain.py V10.1 - ICT + M30 SNIPER + SMA FILTER + SPOT FIX + EXPIRY
 import yfinance as yf
 import pandas as pd
 from datetime import datetime, timedelta
-from trigger_tables import PAIRS, YF_TICKERS
+from trigger_tables import PAIRS, YF_TICKERS, MAX_ENTRY_DISTANCE
 
-# Config per pair
 CONFIG = {
     "XAUUSD": {"sl_buffer": 8.0, "tp_min": 12.0, "decimals": 2},
     "BTCUSD": {"sl_buffer": 150.0, "tp_min": 300.0, "decimals": 2},
 }
 
 def fetch_candles(pair, interval="30m", days=5):
-    ticker = YF_TICKERS.get(pair, "GC=F")
+    ticker = YF_TICKERS.get(pair, "XAUUSD=X")
     end = datetime.now()
     start = end - timedelta(days=days)
     try:
@@ -37,9 +36,8 @@ def fetch_candles(pair, interval="30m", days=5):
         print(f"Fetch error {pair}: {e}")
         return []
 
-# ===== YOUR SMA CODE - AS FILTER ONLY =====
 def get_sma_filter(candles, short=20, long=50):
-    """From your ENB code: SMA 20/50 crossover. Used as FILTER, not entry."""
+    """SMA 20/50 FILTER only, not entry."""
     if len(candles) < long + 2:
         return 0, "SMA: Not enough data"
     closes = [c["close"] for c in candles]
@@ -52,33 +50,28 @@ def get_sma_filter(candles, short=20, long=50):
     return 0, "SMA Flat"
 
 def detect_sweep(candles):
-    """Sweep Low = BUY, Sweep High = SELL. Both directions."""
     if len(candles) < 5:
         return 0, None
     last = candles[-1]
     prev = candles[-2]
-    # Sweep Low: wick below prev low, close back above
     if last["low"] < prev["low"] and last["close"] > prev["low"]:
         return 1, prev["low"]
-    # Sweep High: wick above prev high, close back below
     if last["high"] > prev["high"] and last["close"] < prev["high"]:
         return -1, prev["high"]
     return 0, None
 
 def detect_tap_absorption(candles, direction, level):
-    """TAP = price taps old high/low. ABSORPTION = wick + close back inside + volume spike"""
     if len(candles) < 3 or level is None:
         return False, "No Tap"
     last = candles[-1]
-    prev = candles[-2]
     avg_vol = sum(c["volume"] for c in candles[-20:]) / 20 if len(candles) >= 20 else last["volume"]
     vol_spike = last["volume"] > avg_vol * 1.2
-    if direction == 1:  # BUY - tapped old low
+    if direction == 1:
         tapped = last["low"] <= level + 2 and last["close"] > level
         wick = (min(last["open"], last["close"]) - last["low"]) > (last["high"] - last["low"]) * 0.4
         if tapped and wick:
             return True, f"TAP Low {level:.2f} + Absorption {'+ Vol Spike' if vol_spike else ''}"
-    if direction == -1:  # SELL - tapped old high
+    if direction == -1:
         tapped = last["high"] >= level - 2 and last["close"] < level
         wick = (last["high"] - max(last["open"], last["close"])) > (last["high"] - last["low"]) * 0.4
         if tapped and wick:
@@ -86,7 +79,6 @@ def detect_tap_absorption(candles, direction, level):
     return False, "No Tap"
 
 def detect_choch(candles, direction):
-    """ChoCH confirmation"""
     if len(candles) < 10:
         return False
     last = candles[-1]
@@ -102,6 +94,7 @@ def analyze(pair="XAUUSD"):
     if pair not in PAIRS:
         pair = "XAUUSD"
     cfg = CONFIG[pair]
+    max_dist = MAX_ENTRY_DISTANCE.get(pair, 8.0)
     candles = fetch_candles(pair, "30m", 5)
     if not candles:
         return {"pair": pair, "price": 0, "bias": "WAIT", "signal": "WAIT", "type": "--", "trigger": "--",
@@ -112,16 +105,11 @@ def analyze(pair="XAUUSD"):
                 "entry_level": None}
 
     price = candles[-1]["close"]
-    # 1. SMA FILTER (from your code)
     sma_dir, sma_note = get_sma_filter(candles, 20, 50)
-    # 2. SWEEP (both directions)
     sweep_dir, sweep_level = detect_sweep(candles)
-    # 3. TAP + ABSORPTION
     tap_ok, tap_note = detect_tap_absorption(candles, sweep_dir, sweep_level) if sweep_dir != 0 else (False, "No Sweep")
-    # 4. ChoCH
     choch_ok = detect_choch(candles, sweep_dir) if sweep_dir != 0 else False
 
-    # Default
     signal = "WAIT"
     bias = "NEUTRAL"
     trigger = "Waiting Sweep"
@@ -138,9 +126,8 @@ def analyze(pair="XAUUSD"):
     elif sweep_dir == -1:
         bias = "BEARISH"
 
-    # ===== SNIPER LOGIC + SMA FILTER =====
+    # ===== SNIPER + SMA FILTER =====
     if sweep_dir != 0 and tap_ok:
-        # SMA FILTER CHECK: If SMA says opposite, BLOCK SNIPER
         if sma_dir != 0 and sma_dir != sweep_dir:
             signal = "WAIT"
             trigger = "SMA FILTER BLOCK"
@@ -149,7 +136,6 @@ def analyze(pair="XAUUSD"):
             step = "SMA BLOCKS - WAIT"
             ict = f"Sweep {'Low' if sweep_dir==1 else 'High'} at {sweep_level:.2f} | BLOCKED by SMA"
         else:
-            # SMA ALLOWS -> SNIPER
             signal = "SNIPER"
             if sweep_dir == 1:
                 signal = "SNIPER BUY"
@@ -175,9 +161,7 @@ def analyze(pair="XAUUSD"):
             msnr = tap_note
             orderflow = f"{tap_note} | SMA Confirms: {sma_note}"
     elif sweep_dir != 0 and choch_ok:
-        # Sweep + ChoCH but no TAP = ENTER NOW (slightly lower conf)
         if sma_dir == 0 or sma_dir == sweep_dir:
-            signal = "ENTER NOW"
             trigger = "Sweep + ChoCH"
             entry = round(sweep_level, 2)
             if sweep_dir == 1:
@@ -204,6 +188,20 @@ def analyze(pair="XAUUSD"):
         conf = 60
         step = "WATCH TAP"
         ict = f"Sweep {sweep_level:.2f} | {sma_note}"
+
+    # ===== V10.1 NEW: SIGNAL EXPIRY CHECK =====
+    # If price already moved too far from Entry, signal is DEAD - don't chase
+    # This fixes your 3678 vs 3655 case: distance 23 > 8 = EXPIRED
+    if entry is not None and ("SNIPER" in signal or "ENTER NOW" in signal):
+        distance = abs(price - entry)
+        if distance > max_dist:
+            signal = "WAIT"
+            trigger = "SIGNAL EXPIRED - DO NOT CHASE"
+            reason = f"Signal was Entry {entry:.2f} but live price is now {price:.2f} - moved {distance:.2f} away (max {max_dist:.2f}). Move already happened. WAIT for next sweep. Old signal: {trigger}"
+            conf = 30
+            step = "WAIT - EXPIRED"
+            ict = f"EXPIRED: Entry {entry:.2f} vs Price {price:.2f} | {sma_note}"
+            entry = sl = tp1 = tp2 = tp3 = None
 
     return {
         "pair": pair, "price": round(price, 2), "bias": bias, "signal": signal,
