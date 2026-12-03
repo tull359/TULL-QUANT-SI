@@ -1,4 +1,4 @@
-# Tull SI - main.py V12.5 - MAJOR + MINOR SCALP + Backtest + NewsIQ + Ask
+# Tull SI - main.py V12.6 - MAJOR + MINOR + Spot Price Source shown
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +10,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Tull SI V12.5 MAJOR+MINOR SMA-FIX"}
+    return {"status": "ok", "app": "Tull SI V12.6 MAJOR+MINOR SPOT-FIX"}
 
 @app.get("/api/analyze")
 def api_analyze(pair: str = "XAUUSD"):
@@ -39,26 +39,27 @@ def api_news():
 @app.get("/api/ask")
 def api_ask(q: str = Query("")):
     ql = q.lower()
-    if "backtest" in ql or "win rate" in ql or "winrate" in ql:
+    if "price" in ql or "different" in ql or "【entity-tradingview¦canonical_name=TradingView】" in ql:
+        d = brain.analyze("XAUUSD")
+        return {"answer": f"Price now {d.get('price')} - Source: {d.get('price_source')}. V12.6 uses OANDA Spot first, 【entity-Yahoo¦canonical_name=Yahoo】 Spot XAUUSD=X second, Futures NEVER as main. If chart and top price differ by more than $2, check price_source - it will tell you why."}
+    if "backtest" in ql or "win rate" in ql:
         bt = brain.backtest_best("XAUUSD", lookback=100)
-        return {"answer": f"Backtest V12.5 MAJOR M5 - GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. BEST + ICT: Sweep + ChoCH + OB/FVG 50% + TAP + SMA + Engulfing. TP 12 / SL 4 for MAJOR, TP 4 / SL 2 for MINOR."}
+        return {"answer": f"Backtest V12.6 MAJOR M5 - GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 12 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
     if "sma" in ql:
-        return {"answer": "SMA 20/50: MAJOR = HARD BLOCK, if SMA against you, MAJOR says WAIT. MINOR SCALP = WARNING ONLY, still trades but conf -12% and says 'Small Size'. SMA is guide, not boss."}
+        return {"answer": "SMA 20/50: MAJOR = HARD BLOCK, MINOR = WARNING ONLY, still trades but conf -12% and says Small Size."}
     if "minor" in ql or "scalp" in ql:
         d = brain.analyze("XAUUSD"); m = d.get("minor", {})
-        return {"answer": f"MINOR SCALP H4>H1>M15>M5>M1: Signal {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
+        return {"answer": f"MINOR SCALP H4>H1>M15>M5>M1: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
     if "major" in ql:
         d = brain.analyze("XAUUSD"); m = d.get("major", {})
-        return {"answer": f"MAJOR D>H4>H1>M15>M5: Signal {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
+        return {"answer": f"MAJOR D>H4>H1>M15>M5: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
     if "gold" in ql or "xau" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"GOLD Price {d.get('price')} - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}. Reason: {d.get('reason')}"}
+        return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}. Reason: {d.get('reason')}"}
     if "btc" in ql or "bitcoin" in ql:
         d = brain.analyze("BTCUSD")
-        return {"answer": f"BTC Price {d.get('price')} - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}. Reason: {d.get('reason')}"}
-    if "news" in ql:
-        return {"answer": "NewsIQ: No trade 30 mins before/after HIGH news. Next: NFP Dec 4 13:30 UTC, CPI Dec 10 13:30 UTC."}
-    return {"answer": "Ask me: GOLD? BTC? MAJOR? MINOR SCALP? SMA? Backtest? I use BEST + ICT V12.5 - MAJOR D>H4>H1>M15>M5 (SMA blocks) and MINOR H4>H1>M15>M5>M1 (SMA warning only)."}
+        return {"answer": f"BTC Price {d.get('price')} ({d.get('price_source')}) - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
+    return {"answer": "Ask me: GOLD? BTC? MAJOR? MINOR? SMA? Price? Backtest? V12.6 uses Spot price, not Futures."}
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -68,7 +69,7 @@ def home():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tull SI - BEST + ICT V12.5</title>
+<title>Tull SI - BEST + ICT V12.6</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#0b0e14;color:#e8ecf1}
 .top{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
@@ -96,13 +97,13 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 </style>
 </head>
 <body>
-<div class="top"><b>Tull SI <span>BEST + ICT V12.5</span></b><div class="pill" id="clock">Kampala --:--</div></div>
+<div class="top"><b>Tull SI <span>BEST + ICT V12.6</span></b><div class="pill" id="clock">Kampala --:--</div></div>
 <div class="wrap">
 <div class="tabs">
 <div class="tab active" id="tabXAU" onclick="setPair('XAUUSD')">🥇 GOLD<br><small>XAUUSD</small></div>
 <div class="tab" id="tabBTC" onclick="setPair('BTCUSD')">₿ BTC<br><small>BTCUSD</small></div>
 </div>
-<div class="card"><div style="display:flex;justify-content:space-between"><div><div class="mut" id="pairLabel">GOLD • XAUUSD • TradingView</div><div class="big" id="price">--</div><div class="mut" id="bias">Bias -- • Conf --%</div></div><div style="text-align:right"><div class="mut">ACTIVE MODE</div><div id="activeMode" style="font-weight:900">--</div><div class="mut" id="step">GET READY</div></div></div><div id="sigBox" class="sig wait">WAIT</div></div>
+<div class="card"><div style="display:flex;justify-content:space-between"><div><div class="mut" id="pairLabel">GOLD • XAUUSD</div><div class="big" id="price">--</div><div class="mut" id="priceSource">Source --</div><div class="mut" id="bias">Bias -- • Conf --%</div></div><div style="text-align:right"><div class="mut">ACTIVE MODE</div><div id="activeMode" style="font-weight:900">--</div><div class="mut" id="step">GET READY</div></div></div><div id="sigBox" class="sig wait">WAIT</div></div>
 <div class="card major"><div><span class="badge badge-major">🟢 MAJOR SIGNAL</span> <span class="mut">D &gt; H4 &gt; H1 &gt; M15 &gt; M5 • SMA = BLOCK • SL GOLD 4 / TP 12 • 1:3</span></div>
 <div id="majorSig" class="sig wait" style="margin-top:10px">WAIT</div>
 <div class="grid"><div class="box"><b>ENTRY OB/FVG 50%</b><div id="majorEntry">--</div></div><div class="box"><b>STOP LOSS</b><div id="majorSL" style="color:#ff6b6b">--</div></div><div class="box"><b>TP1 / TP2 / TP3</b><div id="majorTP" style="color:#2fe07a">--</div></div></div>
@@ -116,16 +117,16 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 <div class="box" style="margin-top:10px"><b>ORDERFLOW / TAP / ENGULFING</b><div id="orderflow" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
 <div class="card"><b>📈 TradingView Chart - <span id="chartPair">OANDA:XAUUSD</span></b>
 <div style="height:420px;margin-top:10px"><iframe id="tvChart" src="https://s.tradingview.com/widgetembed/?frameElementId=tradingview&symbol=OANDA%3AXAUUSD&interval=5&hidesidetoolbar=1&symboledit=1&saveimage=1&toolbarbg=f1f3f6&studies=[]&theme=dark&style=1&timezone=Africa%2FNairobi&withdateranges=1&hidevolume=0&allow_symbol_change=1" style="width:100%;height:100%;border:0;border-radius:12px"></iframe></div>
-<div class="mut" style="margin-top:6px">Chart on M5 for MAJOR, switch to M1 for MINOR scalp entry.</div></div>
-<div class="card"><b>🧪 BACKTEST V12.5 - MAJOR M5</b>
+<div class="mut" style="margin-top:6px">Top price now uses Spot (OANDA / XAUUSD=X) - should match chart within $2. If it says Futures, tell me.</div></div>
+<div class="card"><b>🧪 BACKTEST V12.6 - MAJOR M5</b>
 <div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div>
-<div id="backtest" class="mut">Click Run Backtest to see win-rate. No look-ahead - enters next bar.</div></div>
+<div id="backtest" class="mut">Click Run Backtest to see win-rate.</div></div>
 <div class="card"><b>📰 NewsIQ</b><div id="news" class="mut" style="margin-top:8px">Loading news...</div></div>
 <div class="card"><b>🤖 Ask Tull SI</b>
-<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: MAJOR? MINOR? SMA? GOLD?"><button class="btn2" onclick="ask()">Ask</button></div>
-<div id="askAns" class="mut" style="margin-top:10px">Try: "SMA?" or "MINOR SCALP?"</div></div>
+<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: PRICE? MAJOR? MINOR? SMA?"><button class="btn2" onclick="ask()">Ask</button></div>
+<div id="askAns" class="mut" style="margin-top:10px">Try: "PRICE?"</div></div>
 <button class="btn" onclick="refresh()">🔄 REFRESH SIGNAL</button>
-<div class="mut" style="text-align:center;margin-top:10px">Tull SI BEST + ICT V12.5 • BEST kept: Sweep + ChoCH + FVG + TAP + SMA + Engulfing + Session + News • ICT added: Daily + H4 + OB + Premium/Discount + M5/M1 • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
+<div class="mut" style="text-align:center;margin-top:10px">Tull SI BEST + ICT V12.6 • Price = Spot, not Futures • BEST kept + ICT added • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
 </div>
 <script>
 let pair='XAUUSD';
@@ -134,8 +135,9 @@ function setSig(el, sig){el.innerText=sig||'WAIT'; el.className='sig '+(sig&&sig
 async function refresh(){
   try{
     const r=await fetch('/api/analyze?pair='+pair); const d=await r.json();
-    document.getElementById('pairLabel').innerText=(pair==='XAUUSD'?'GOLD • XAUUSD':'BITCOIN • BTCUSD')+' • TradingView';
+    document.getElementById('pairLabel').innerText=(pair==='XAUUSD'?'GOLD • XAUUSD':'BITCOIN • BTCUSD');
     document.getElementById('price').innerText=d.price ?? '--';
+    document.getElementById('priceSource').innerText='Source: '+(d.price_source||'--');
     document.getElementById('bias').innerText='Bias '+(d.bias||'--')+' • Conf '+(d.conf||0)+'%';
     document.getElementById('activeMode').innerText=d.active_mode||'--';
     document.getElementById('step').innerText=d.step||'--';
