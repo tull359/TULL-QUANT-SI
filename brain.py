@@ -1,5 +1,7 @@
-# TULL QUANT SI - brain.py - ICT + SMC V5 - MAJOR + MINOR BOTH IN ONE BOX
-# ICT ANALYSE: D1 Bias > H4 Sweep > H1 OB / H4 Bias > H1 Sweep > M15 OB
+# TULL QUANT SI - brain.py - ICT + SMC V6 - MAJOR + MINOR + SCOUT IN ONE BOX
+# MAJOR: D1 Bias > H4 Sweep > H1 OB / M15 Entry
+# MINOR: H4 Bias > H1 Sweep > M15 OB / M5 Entry
+# SCOUT: H1 Bias > M15 Sweep > M5 ChoCH / M1 Entry - FAST SCALP
 # SMC ENTER: ChoCH (close) + FVG 50% + OB Score (BOS xxx, Momentum xxx, Liquidity xxx, Imbalance xx, Sweep xx, Inducement x)
 import requests
 from price_feed import get_price
@@ -150,19 +152,22 @@ def analyze(pair):
     h1 = get_klines(pair, "1h", 30)
     m15 = get_klines(pair, "15m", 50)
     m5 = get_klines(pair, "5m", 50)
+    m1 = get_klines(pair, "1m", 50)
     if not daily or not h4 or not m15:
         return empty_result({"reason": "Waiting Daily/H4/15m candles"})
     d1_bias, d1_label = get_bias(daily)
     h4_bias, h4_label = get_bias(h4)
     h1_bias, h1_label = get_bias(h1)
 
-    def build(mode, bias_dir, bias_label, sweep, ob_candles, exec_candles, exec_label):
+    def build(mode, bias_dir, bias_label, sweep, ob_candles, exec_candles, exec_label, choch_candles=None):
         direction = bias_dir
         bias = "BULLISH" if direction == 1 else "BEARISH"
         ob = find_order_block(ob_candles, direction)
         zone_low = round(ob["ob_low"], decimals)
         zone_high = round(ob["ob_high"], decimals)
-        choch_ok, choch_note = detect_choch(exec_candles, direction)
+        # For SCOUT: ChoCH on M5, Entry on M1. For others, ChoCH + Entry on same TF
+        choch_src = choch_candles if choch_candles is not None else exec_candles
+        choch_ok, choch_note = detect_choch(choch_src, direction)
         fvg = detect_fvg(exec_candles, direction)
         fvg_note = fvg["note"] if fvg else "No FVG yet"
         if fvg:
@@ -194,14 +199,14 @@ def analyze(pair):
             reason = f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high} Score {ob_score}/12 | Waiting {exec_label} ChoCH | {fvg_note}"
         return {"pair": pair, "price": price, "bias": bias, "bias_display": bias, "signal": signal, "signal_display": signal, "type": f"{mode} ICT+SMC", "trigger": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "trigger_display": f"{'BUY' if direction==1 else 'SELL'} at {entry}", "reason": reason, "conf": conf, "step": signal, "ict": f"{mode} {bias_label} | {sweep['type']} | OB {zone_low}-{zone_high}", "smc": f"Score {ob_score}/12 | {choch_note} | {fvg_note}", "choch": choch_note, "fvg": fvg_note, "ob_score": ob_score, "msnr": f"OB {zone_low}-{zone_high} | Entry {entry}", "msnr_display": f"OB {zone_low}-{zone_high} | Entry {entry}", "orderflow": "ICT+SMC - No Orderflow", "orderflow_status": "BULLISH" if direction==1 else "BEARISH", "delta": "0", "cvd": "0", "imb": "1.0", "footprint": {}, "min_entry": zone_low, "max_entry": zone_high, "entry_level": entry, "sl": sl, "tp1": tp1, "tp2": tp2}
 
-    # --- MAJOR: D1 > H4 Sweep ---
+    # --- MAJOR: D1 > H4 Sweep > H1 OB > M15 Entry ---
     long_setup = None
     if d1_bias is not None:
         s = detect_sweep(h4)
         if s and s["direction"] == d1_bias:
             long_setup = build("MAJOR D1>H4>H1>M15", d1_bias, f"D1 {d1_label}", s, h1, m15, "M15")
 
-    # --- MINOR: H4 > H1 Sweep, OR if H4 is Consolidation use H1 Bias as fallback (LOOSER) ---
+    # --- MINOR: H4 > H1 Sweep > M15 OB > M5 Entry ---
     minor_setup = None
     minor_bias_dir = h4_bias
     minor_bias_label = f"H4 {h4_label}"
@@ -215,20 +220,33 @@ def analyze(pair):
         elif s:
             minor_setup = build("MINOR H4>H1>M15>M5", s["direction"], f"H1 Sweep {s['type']}", s, m15, m5, "M5")
 
-    primary = long_setup or minor_setup
+    # --- SCOUT: H1 Bias > M15 Sweep > M5 ChoCH > M1 Entry (FAST SCALP) ---
+    scout_setup = None
+    if h1_bias is not None and m1:
+        s = detect_sweep(m15)
+        if s and s["direction"] == h1_bias:
+            # OB on M5, ChoCH on M5, Entry FVG on M1
+            scout_setup = build("SCOUT H1>M15>M5>M1", h1_bias, f"H1 {h1_label}", s, m5, m1, "M1", choch_candles=m5)
+        elif s:
+            scout_setup = build("SCOUT H1>M15>M5>M1", s["direction"], f"M15 Sweep {s['type']}", s, m5, m1, "M1", choch_candles=m5)
+
+    primary = long_setup or minor_setup or scout_setup
     if not primary:
         h4_high = max(c['high'] for c in h4)
         h4_low = min(c['low'] for c in h4)
         base = empty_result({"bias": "WAIT - No Sweep", "bias_display": f"D1 {d1_label}", "reason": f"No aligned sweep yet. D1: {d1_label} | H4: {h4_label} | Price {price} | Need Bias + Sweep same direction", "ict": f"D1 {d1_label} | H4 {h4_label}", "smc": "Waiting POI", "msnr": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "msnr_display": f"H4 High {h4_high:.2f} Low {h4_low:.2f}"})
         base["long"] = None
         base["minor"] = None
+        base["scout"] = None
         base["long_signal"] = "WAIT"
         base["minor_signal"] = "WAIT"
+        base["scout_signal"] = "WAIT"
         return base
 
     result = dict(primary)
     result["long"] = long_setup
     result["minor"] = minor_setup
+    result["scout"] = scout_setup
     result["long_signal"] = long_setup["signal"] if long_setup else "WAIT - No Sweep"
     result["long_entry"] = long_setup["entry_level"] if long_setup else None
     result["long_bias"] = long_setup["bias"] if long_setup else f"D1 {d1_label}"
@@ -249,4 +267,14 @@ def analyze(pair):
     result["minor_tp2"] = minor_setup["tp2"] if minor_setup else None
     result["minor_min_entry"] = minor_setup["min_entry"] if minor_setup else None
     result["minor_max_entry"] = minor_setup["max_entry"] if minor_setup else None
+    result["scout_signal"] = scout_setup["signal"] if scout_setup else "WAIT - No Sweep"
+    result["scout_entry"] = scout_setup["entry_level"] if scout_setup else None
+    result["scout_bias"] = scout_setup["bias"] if scout_setup else f"H1 {h1_label}"
+    result["scout_conf"] = scout_setup["conf"] if scout_setup else 0
+    result["scout_reason"] = scout_setup["reason"] if scout_setup else "No SCOUT sweep yet"
+    result["scout_sl"] = scout_setup["sl"] if scout_setup else None
+    result["scout_tp1"] = scout_setup["tp1"] if scout_setup else None
+    result["scout_tp2"] = scout_setup["tp2"] if scout_setup else None
+    result["scout_min_entry"] = scout_setup["min_entry"] if scout_setup else None
+    result["scout_max_entry"] = scout_setup["max_entry"] if scout_setup else None
     return result
