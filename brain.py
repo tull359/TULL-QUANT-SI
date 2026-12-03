@@ -1,7 +1,7 @@
-# TULL QUANT SI - brain.py - ICT + SMC V6 - MAJOR + MINOR + SCOUT IN ONE BOX
+# TULL QUANT SI - brain.py - ICT + SMC V7 - MAJOR + MINOR + SCALP IN ONE BOX
 # MAJOR: D1 Bias > H4 Sweep > H1 OB / M15 Entry
 # MINOR: H4 Bias > H1 Sweep > M15 OB / M5 Entry
-# SCOUT: H1 Bias > M15 Sweep > M5 ChoCH / M1 Entry - FAST SCALP
+# SCALP: H1 Bias > M15 Sweep > M5 ChoCH / M1 Entry - FAST SCALP
 # SMC ENTER: ChoCH (close) + FVG 50% + OB Score (BOS xxx, Momentum xxx, Liquidity xxx, Imbalance xx, Sweep xx, Inducement x)
 import requests
 from price_feed import get_price
@@ -165,7 +165,6 @@ def analyze(pair):
         ob = find_order_block(ob_candles, direction)
         zone_low = round(ob["ob_low"], decimals)
         zone_high = round(ob["ob_high"], decimals)
-        # For SCOUT: ChoCH on M5, Entry on M1. For others, ChoCH + Entry on same TF
         choch_src = choch_candles if choch_candles is not None else exec_candles
         choch_ok, choch_note = detect_choch(choch_src, direction)
         fvg = detect_fvg(exec_candles, direction)
@@ -220,33 +219,32 @@ def analyze(pair):
         elif s:
             minor_setup = build("MINOR H4>H1>M15>M5", s["direction"], f"H1 Sweep {s['type']}", s, m15, m5, "M5")
 
-    # --- SCOUT: H1 Bias > M15 Sweep > M5 ChoCH > M1 Entry (FAST SCALP) ---
-    scout_setup = None
+    # --- SCALP: H1 Bias > M15 Sweep > M5 ChoCH > M1 Entry (FAST SCALP) ---
+    scalp_setup = None
     if h1_bias is not None and m1:
         s = detect_sweep(m15)
         if s and s["direction"] == h1_bias:
-            # OB on M5, ChoCH on M5, Entry FVG on M1
-            scout_setup = build("SCOUT H1>M15>M5>M1", h1_bias, f"H1 {h1_label}", s, m5, m1, "M1", choch_candles=m5)
+            scalp_setup = build("SCALP H1>M15>M5>M1", h1_bias, f"H1 {h1_label}", s, m5, m1, "M1", choch_candles=m5)
         elif s:
-            scout_setup = build("SCOUT H1>M15>M5>M1", s["direction"], f"M15 Sweep {s['type']}", s, m5, m1, "M1", choch_candles=m5)
+            scalp_setup = build("SCALP H1>M15>M5>M1", s["direction"], f"M15 Sweep {s['type']}", s, m5, m1, "M1", choch_candles=m5)
 
-    primary = long_setup or minor_setup or scout_setup
+    primary = long_setup or minor_setup or scalp_setup
     if not primary:
         h4_high = max(c['high'] for c in h4)
         h4_low = min(c['low'] for c in h4)
         base = empty_result({"bias": "WAIT - No Sweep", "bias_display": f"D1 {d1_label}", "reason": f"No aligned sweep yet. D1: {d1_label} | H4: {h4_label} | Price {price} | Need Bias + Sweep same direction", "ict": f"D1 {d1_label} | H4 {h4_label}", "smc": "Waiting POI", "msnr": f"H4 High {h4_high:.2f} Low {h4_low:.2f}", "msnr_display": f"H4 High {h4_high:.2f} Low {h4_low:.2f}"})
         base["long"] = None
         base["minor"] = None
-        base["scout"] = None
+        base["scalp"] = None
         base["long_signal"] = "WAIT"
         base["minor_signal"] = "WAIT"
-        base["scout_signal"] = "WAIT"
+        base["scalp_signal"] = "WAIT"
         return base
 
     result = dict(primary)
     result["long"] = long_setup
     result["minor"] = minor_setup
-    result["scout"] = scout_setup
+    result["scalp"] = scalp_setup
     result["long_signal"] = long_setup["signal"] if long_setup else "WAIT - No Sweep"
     result["long_entry"] = long_setup["entry_level"] if long_setup else None
     result["long_bias"] = long_setup["bias"] if long_setup else f"D1 {d1_label}"
@@ -267,14 +265,14 @@ def analyze(pair):
     result["minor_tp2"] = minor_setup["tp2"] if minor_setup else None
     result["minor_min_entry"] = minor_setup["min_entry"] if minor_setup else None
     result["minor_max_entry"] = minor_setup["max_entry"] if minor_setup else None
-    result["scout_signal"] = scout_setup["signal"] if scout_setup else "WAIT - No Sweep"
-    result["scout_entry"] = scout_setup["entry_level"] if scout_setup else None
-    result["scout_bias"] = scout_setup["bias"] if scout_setup else f"H1 {h1_label}"
-    result["scout_conf"] = scout_setup["conf"] if scout_setup else 0
-    result["scout_reason"] = scout_setup["reason"] if scout_setup else "No SCOUT sweep yet"
-    result["scout_sl"] = scout_setup["sl"] if scout_setup else None
-    result["scout_tp1"] = scout_setup["tp1"] if scout_setup else None
-    result["scout_tp2"] = scout_setup["tp2"] if scout_setup else None
-    result["scout_min_entry"] = scout_setup["min_entry"] if scout_setup else None
-    result["scout_max_entry"] = scout_setup["max_entry"] if scout_setup else None
+    result["scalp_signal"] = scalp_setup["signal"] if scalp_setup else "WAIT - No Sweep"
+    result["scalp_entry"] = scalp_setup["entry_level"] if scalp_setup else None
+    result["scalp_bias"] = scalp_setup["bias"] if scalp_setup else f"H1 {h1_label}"
+    result["scalp_conf"] = scalp_setup["conf"] if scalp_setup else 0
+    result["scalp_reason"] = scalp_setup["reason"] if scalp_setup else "No SCALP sweep yet"
+    result["scalp_sl"] = scalp_setup["sl"] if scalp_setup else None
+    result["scalp_tp1"] = scalp_setup["tp1"] if scalp_setup else None
+    result["scalp_tp2"] = scalp_setup["tp2"] if scalp_setup else None
+    result["scalp_min_entry"] = scalp_setup["min_entry"] if scalp_setup else None
+    result["scalp_max_entry"] = scalp_setup["max_entry"] if scalp_setup else None
     return result
