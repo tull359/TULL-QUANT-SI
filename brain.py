@@ -1,6 +1,7 @@
-# Tull SI - brain.py V12.5 - MAJOR + MINOR SCALP
+# Tull SI - brain.py V12.6 - MAJOR + MINOR + SPOT PRICE FIX
 # MAJOR: D > H4 > H1 > M15 > M5 - SMA = HARD BLOCK - SL GOLD 4 TP 12 (1:3)
 # MINOR: H4 > H1 > M15 > M5 > M1 - SMA = WARNING ONLY - SL GOLD 2 TP 4 (1:2)
+# PRICE FIX: 【entity-TradingView¦canonical_name=TradingView】 OANDA Spot first, 【entity-Yahoo¦canonical_name=Yahoo】 Spot XAUUSD=X second, Futures LAST - never show Futures as main price
 # BEST kept: Sweep + ChoCH + FVG + TAP + SMA + Engulfing + Session + News
 # ICT added: Daily + H4 + OB + Premium/Discount + M5/M1
 import urllib.request
@@ -20,7 +21,8 @@ CONFIG = {
 LONDON_START = (10, 0); LONDON_END = (13, 0)
 NY_START = (15, 30); NY_END = (18, 0)
 NEWS_TIMES = ["2026-12-04T13:30:00Z", "2026-12-04T15:00:00Z", "2026-12-10T13:30:00Z"]
-TICKER_LIST = {"XAUUSD": ["GC=F", "XAUUSD=X", "GOLD"], "BTCUSD": ["BTC-USD", "BTCUSD=X"]}
+# V12.6: Spot first, Futures last
+TICKER_LIST = {"XAUUSD": ["XAUUSD=X", "GC=F", "GOLD"], "BTCUSD": ["BTC-USD", "BTCUSD=X"]}
 _cache_tv = {}
 
 def tv_price(pair="XAUUSD"):
@@ -36,6 +38,35 @@ def tv_price(pair="XAUUSD"):
         print(f"TV price error {symbol}: {e}")
     if symbol in _cache_tv: return _cache_tv[symbol]["price"]
     return 0
+
+def get_spot_price(pair="XAUUSD"):
+    # 1. 【entity-TradingView¦canonical_name=TradingView】 OANDA Spot - BEST
+    p = tv_price(pair)
+    if p > 0:
+        return p, "【entity-TradingView¦canonical_name=TradingView】 OANDA Spot ✅"
+    # 2. 【entity-Yahoo¦canonical_name=Yahoo】 SPOT - XAUUSD=X for GOLD, BTC-USD for BTC - NOT Futures
+    spot_ticker = "XAUUSD=X" if pair == "XAUUSD" else "BTC-USD"
+    try:
+        candles = fetch_from_yahoo_chart(spot_ticker, "1m", "1d")
+        if candles and candles[-1]["close"] > 0:
+            return candles[-1]["close"], f"【entity-Yahoo¦canonical_name=Yahoo】 Spot {spot_ticker} ✅"
+    except Exception as e:
+        print(f"Spot fallback fail {spot_ticker}: {e}")
+    # 3. Last resort - M5 Spot candles from TICKER_LIST (Spot first)
+    try:
+        m5 = fetch_candles(pair, "5m", 5)
+        if m5 and m5[-1]["close"] > 0:
+            return m5[-1]["close"], "【entity-Yahoo¦canonical_name=Yahoo】 Spot M5 ✅"
+    except Exception as e:
+        print(f"M5 spot fail: {e}")
+    # 4. Futures only if everything else fails - with warning
+    try:
+        fut = fetch_from_yahoo_chart("GC=F" if pair=="XAUUSD" else "BTC-USD", "1m", "1d")
+        if fut and fut[-1]["close"] > 0:
+            return fut[-1]["close"], "⚠️ 【entity-Yahoo¦canonical_name=Yahoo】 Futures - May differ $20-30 from Spot"
+    except Exception as e:
+        print(f"Futures fail: {e}")
+    return 0, "No Price"
 
 def _now_kampala(): return datetime.now(timezone.utc) + timedelta(hours=3)
 def _in_session():
@@ -66,7 +97,7 @@ def fetch_from_yahoo_chart(ticker, interval="15m", range_days="5d"):
             candles.append({"time": datetime.fromtimestamp(timestamps[i]), "open": float(o), "high": float(h), "low": float(l), "close": float(c), "volume": float(v) if v is not None else 0.0})
         return candles
     except Exception as e:
-        print(f" Yahoo Chart fail {ticker}: {e}"); return []
+        print(f" 【entity-Yahoo¦canonical_name=Yahoo】 Chart fail {ticker}: {e}"); return []
 
 def fetch_from_yfinance(ticker, interval="15m", days=5):
     try:
@@ -217,7 +248,6 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         confirm_candles = m15_candles
         chain_txt = f"MAJOR D>H4>H1>M15>M5 | {daily_txt} | {h4_txt}"
         bias_dir = daily_dir
-        bias_txt = daily_txt
     else:
         sl_buf = cfg["sl_minor"]; tp_min = cfg["tp_minor"]; max_dist = MAX_ENTRY_DISTANCE.get(pair, 4.0) / 2
         daily_dir = 0; daily_txt = "MINOR: Daily IGNORED - H4 is boss"
@@ -229,7 +259,6 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         confirm_candles = m5_candles
         chain_txt = f"MINOR H4>H1>M15>M5>M1 | {h4_txt}"
         bias_dir = h4_dir
-        bias_txt = h4_txt
 
     if not entry_candles or not confirm_candles:
         return {"signal":"WAIT", "conf":0, "reason":"No data", "entry":None, "sl":None, "tp1":None, "tp2":None, "tp3":None, "trigger":"No data", "step":"GET READY", "ict":chain_txt, "msnr":"No data", "orderflow":"No data", "entry_type":"--", "bias":"NEUTRAL", "daily_bias":daily_txt, "h4_sweep":h4_txt, "pd":"No data"}
@@ -252,16 +281,10 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     if bias_dir==1: bias = "BULLISH"
     if bias_dir==-1: bias = "BEARISH"
 
-    # --- V12.5 SMA LOGIC ---
-    # MAJOR: SMA blocks = HARD BLOCK
-    # MINOR: SMA against = WARNING ONLY, still trades, conf -12
     sma_blocks = (sweep_dir!=0 and sma_dir!=0 and sma_dir!=sweep_dir)
     sma_warning_txt = ""
-    if sma_blocks:
-        if mode == "MAJOR":
-            pass # will add to missing below
-        else:
-            sma_warning_txt = f" | ⚠️ SMA WARNING: {sma_note} - Scalp only, small size"
+    if sma_blocks and mode=="MINOR":
+        sma_warning_txt = f" | ⚠️ SMA WARNING: {sma_note} - Scalp only, small size"
 
     missing = []
     if in_news: missing.append(f"NEWS - {news_t} - WAIT 30 mins")
@@ -273,7 +296,6 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     if not (choch_ok or choch_confirm) and sweep_dir!=0: missing.append("No ChoCH / MSS yet")
     if not entry_zone: missing.append("No OB / FVG 50% yet")
     if not tap_ok and sweep_dir!=0: missing.append("No TAP yet")
-    # V12.5: Only MAJOR gets SMA hard block. MINOR does NOT.
     if mode=="MAJOR" and sma_blocks: missing.append(f"SMA BLOCKS - {sma_note}")
     if sweep_dir==1 and pd_zone=="Premium": missing.append(f"PREMIUM BLOCKS BUY - {pd_txt}")
     if sweep_dir==-1 and pd_zone=="Discount": missing.append(f"DISCOUNT BLOCKS SELL - {pd_txt}")
@@ -301,7 +323,6 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         if entry_zone["age"]<=2: conf=min(96, conf+3)
         if eng_bonus: conf=min(98, conf+4)
         if daily_dir==sweep_dir and h4_dir==sweep_dir and mode=="MAJOR": conf=min(98, conf+2)
-        # V12.5: MINOR with SMA against = -12 conf, still trades
         if mode=="MINOR" and sma_blocks: conf=max(65, conf-12)
         step=f"ENTER NOW - {entry_type} 50%" + (" + Engulfing ✅" if eng_bonus else "") + (" | SMA WARNING - Small Size" if mode=="MINOR" and sma_blocks else "")
     elif sweep_dir!=0:
@@ -314,7 +335,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     if entry is not None and "SNIPER" in signal:
         dist = abs(price-entry)
         if dist > max_dist:
-            signal="WAIT"; trigger="SIGNAL EXPIRED - DO NOT CHASE"; reason=f"Entry {entry:.2f} but TV price {price:.2f} moved {dist:.2f} (max {max_dist:.2f}). WAIT next sweep."; conf=30; step="WAIT - EXPIRED"; entry=sl=tp1=tp2=tp3=None
+            signal="WAIT"; trigger="SIGNAL EXPIRED - DO NOT CHASE"; reason=f"Entry {entry:.2f} but price {price:.2f} ({price_source}) moved {dist:.2f} (max {max_dist:.2f}). WAIT next sweep."; conf=30; step="WAIT - EXPIRED"; entry=sl=tp1=tp2=tp3=None
 
     return {"signal":signal, "conf":conf, "reason":reason, "entry":entry, "sl":sl, "tp1":tp1, "tp2":tp2, "tp3":tp3, "trigger":trigger, "step":step, "ict":ict, "msnr":msnr, "orderflow":orderflow, "entry_type":entry_type, "bias":bias, "daily_bias":daily_txt, "h4_sweep":h4_txt, "pd":pd_txt, "engulfing":eng_txt, "engulfing_dir":eng_dir}
 
@@ -348,16 +369,15 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2), "dir":"BUY" if sweep_dir==1 else "SELL", "result":result, "time":str(candles[i]["time"]), "zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair, "total_trades":total, "wins":wins, "losses":losses, "win_rate":round((wins/total*100) if total else 0,1), "trades":trades[-10:], "note":f"BEST V12.5 MAJOR M5 backtest - OB/FVG - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair, "total_trades":total, "wins":wins, "losses":losses, "win_rate":round((wins/total*100) if total else 0,1), "trades":trades[-10:], "note":f"BEST V12.6 MAJOR M5 backtest - OB/FVG - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
-    cfg = CONFIG[pair]
-    tv_p = tv_price(pair)
-    m5 = fetch_candles(pair, "5m", 5)
-    candle_price = m5[-1]["close"] if m5 else 0
-    price = tv_p if tv_p>0 else candle_price
-    price_source = "TradingView" if tv_p>0 else "Fallback Yahoo"
+    price, price_source = get_spot_price(pair)
+    if price == 0:
+        m5 = fetch_candles(pair, "5m", 5)
+        price = m5[-1]["close"] if m5 else 0
+        price_source = "Fallback M5 Candle"
     in_sess, sess_name = _in_session()
     in_news, news_t = _in_news()
     major = build_signal(pair, "MAJOR", price, price_source, in_sess, sess_name, in_news, news_t)
@@ -365,8 +385,8 @@ def analyze(pair="XAUUSD"):
     main = major if "SNIPER" in major["signal"] else (minor if "SNIPER" in minor["signal"] else major)
     main_type = "MAJOR" if main is major else ("MINOR SCALP" if main is minor else "WAIT")
     return {
-        "pair": pair, "price": round(price,2), "bias": main["bias"], "signal": main["signal"],
-        "type": f"BEST V12.5 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "pair": pair, "price": round(price,2), "price_source": price_source, "bias": main["bias"], "signal": main["signal"],
+        "type": f"BEST V12.6 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
         "trigger": main["trigger"], "reason": main["reason"], "conf": main["conf"], "step": main["step"],
         "ict": main["ict"], "msnr": main["msnr"], "orderflow": main["orderflow"],
         "min_entry": main["entry"], "max_entry": main["entry"], "entry_level": main["entry"],
