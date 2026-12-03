@@ -1,4 +1,6 @@
-# TULL QUANT SI - brain.py V10.1 - ICT + M30 SNIPER + SMA FILTER + SPOT FIX + EXPIRY
+# TULL QUANT SI - brain.py V10.2 - ICT + M30 SNIPER + SMA FILTER + PRICE FIX
+import urllib.request
+import json
 import yfinance as yf
 import pandas as pd
 from datetime import datetime, timedelta
@@ -9,11 +11,48 @@ CONFIG = {
     "BTCUSD": {"sl_buffer": 150.0, "tp_min": 300.0, "decimals": 2},
 }
 
-def fetch_candles(pair, interval="30m", days=5):
-    ticker = YF_TICKERS.get(pair, "XAUUSD=X")
-    end = datetime.now()
-    start = end - timedelta(days=days)
+# Backup tickers - if one fails, try the next
+TICKER_LIST = {
+    "XAUUSD": ["GC=F", "XAUUSD=X", "GOLD"],
+    "BTCUSD": ["BTC-USD", "BTCUSD=X"],
+}
+
+def fetch_from_yahoo_chart(ticker, interval="30m", range_days="5d"):
+    """Direct Yahoo Chart API - works on Render when yfinance is blocked"""
     try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={range_days}&interval={interval}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode())
+        result = data["chart"]["result"][0]
+        timestamps = result["timestamp"]
+        quote = result["indicators"]["quote"][0]
+        candles = []
+        for i in range(len(timestamps)):
+            o = quote["open"][i]
+            h = quote["high"][i]
+            l = quote["low"][i]
+            c = quote["close"][i]
+            v = quote["volume"][i]
+            if o is None or h is None or l is None or c is None:
+                continue
+            candles.append({
+                "time": datetime.fromtimestamp(timestamps[i]),
+                "open": float(o),
+                "high": float(h),
+                "low": float(l),
+                "close": float(c),
+                "volume": float(v) if v is not None else 0.0,
+            })
+        return candles
+    except Exception as e:
+        print(f"Yahoo Chart fail {ticker}: {e}")
+        return []
+
+def fetch_from_yfinance(ticker, interval="30m", days=5):
+    try:
+        end = datetime.now()
+        start = end - timedelta(days=days)
         data = yf.download(ticker, start=start, end=end, interval=interval, auto_adjust=True, progress=False)
         if isinstance(data.columns, pd.MultiIndex):
             data.columns = data.columns.get_level_values(0)
@@ -33,8 +72,25 @@ def fetch_candles(pair, interval="30m", days=5):
             })
         return candles
     except Exception as e:
-        print(f"Fetch error {pair}: {e}")
+        print(f"yfinance fail {ticker}: {e}")
         return []
+
+def fetch_candles(pair, interval="30m", days=5):
+    tickers = TICKER_LIST.get(pair, [YF_TICKERS.get(pair, "XAUUSD=X")])
+    # 1. Try 【entity-Yahoo¦canonical_name=Yahoo】 Chart API first - most reliable on Render
+    for ticker in tickers:
+        candles = fetch_from_yahoo_chart(ticker, interval, "5d")
+        if candles:
+            print(f"OK {pair} via 【entity-Yahoo¦canonical_name=Yahoo】 Chart {ticker} - {len(candles)} candles")
+            return candles
+    # 2. Fallback to yfinance
+    for ticker in tickers:
+        candles = fetch_from_yfinance(ticker, interval, days)
+        if candles:
+            print(f"OK {pair} via yfinance {ticker} - {len(candles)} candles")
+            return candles
+    print(f"ALL FAILED for {pair}")
+    return []
 
 def get_sma_filter(candles, short=20, long=50):
     """SMA 20/50 FILTER only, not entry."""
@@ -190,8 +246,6 @@ def analyze(pair="XAUUSD"):
         ict = f"Sweep {sweep_level:.2f} | {sma_note}"
 
     # ===== V10.1 NEW: SIGNAL EXPIRY CHECK =====
-    # If price already moved too far from Entry, signal is DEAD - don't chase
-    # This fixes your 3678 vs 3655 case: distance 23 > 8 = EXPIRED
     if entry is not None and ("SNIPER" in signal or "ENTER NOW" in signal):
         distance = abs(price - entry)
         if distance > max_dist:
