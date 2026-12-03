@@ -1,5 +1,8 @@
-# TULL QUANT SI - price_feed.py - FIXED - 3 Sources, Never No Data - ICT + SMC
+# TULL QUANT SI - price_feed.py - FIXED - REAL SPOT - Close to 【entity-Exness¦canonical_name=Exness】
+import os
 import requests
+
+TWELVE_KEY = os.getenv("TWELVE_API_KEY", "")
 
 PAIR_INFO = {
     "XAUUSD": {"pip": 0.1, "decimals": 2},
@@ -10,34 +13,32 @@ PAIR_INFO = {
     "USDJPY": {"pip": 0.01, "decimals": 3},
     "BTCUSD": {"pip": 1.0, "decimals": 2},
 }
-TV_MAP = {
-    "XAUUSD": "OANDA:XAUUSD", "GBPUSD": "OANDA:GBPUSD", "EURUSD": "OANDA:EURUSD",
-    "GBPJPY": "OANDA:GBPJPY", "EURJPY": "OANDA:EURJPY", "USDJPY": "OANDA:USDJPY",
-    "BTCUSD": "BINANCE:BTCUSDT",
+
+TWELVE_MAP = {
+    "XAUUSD": "XAU/USD",
+    "GBPUSD": "GBP/USD",
+    "EURUSD": "EUR/USD",
+    "GBPJPY": "GBP/JPY",
+    "EURJPY": "EUR/JPY",
+    "USDJPY": "USD/JPY",
+    "BTCUSD": "BTC/USD",
 }
-BINANCE_VISION = {"XAUUSD": "PAXGUSDT", "GBPUSD": "GBPUSDT", "EURUSD": "EURUSDT", "BTCUSD": "BTCUSDT"}
-YAHOO_MAP = {"XAUUSD": "GC=F", "GBPUSD": "GBPUSD=X", "EURUSD": "EURUSD=X", "GBPJPY": "GBPJPY=X", "EURJPY": "EURJPY=X", "USDJPY": "USDJPY=X", "BTCUSD": "BTC-USD"}
 
-def get_price_tv(pair):
+YAHOO_MAP = {"XAUUSD": "XAUUSD=X", "GBPUSD": "GBPUSD=X", "EURUSD": "EURUSD=X", "GBPJPY": "GBPJPY=X", "EURJPY": "EURJPY=X", "USDJPY": "USDJPY=X", "BTCUSD": "BTC-USD"}
+
+def get_price_twelvedata(pair):
+    if not TWELVE_KEY:
+        return None
     try:
-        r = requests.get("https://scanner.tradingview.com/symbol", params={"symbol": TV_MAP[pair], "fields": "close"}, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-        if r.status_code == 200 and r.json().get("close") is not None:
-            print(f"TV OK {pair}={r.json()['close']}", flush=True)
-            return round(float(r.json()["close"]), PAIR_INFO[pair]["decimals"])
+        sym = TWELVE_MAP.get(pair)
+        r = requests.get(f"https://api.twelvedata.com/price?symbol={sym}&apikey={TWELVE_KEY}", timeout=5)
+        if r.status_code == 200:
+            d = r.json()
+            if "price" in d:
+                print(f"TWELVE OK {pair}={d['price']}", flush=True)
+                return round(float(d["price"]), PAIR_INFO[pair]["decimals"])
     except Exception as e:
-        print(f"TV FAIL {pair}: {e}", flush=True)
-    return None
-
-def get_price_binance_vision(pair):
-    sym = BINANCE_VISION.get(pair)
-    if not sym: return None
-    for base in ["https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com"]:
-        try:
-            r = requests.get(f"{base}/api/v3/ticker/price?symbol={sym}", timeout=8)
-            if r.status_code == 200:
-                print(f"BINANCE VISION OK {pair}={r.json()['price']}", flush=True)
-                return round(float(r.json()["price"]), PAIR_INFO[pair]["decimals"])
-        except Exception: pass
+        print(f"TWELVE FAIL {pair}: {e}", flush=True)
     return None
 
 def get_price_yahoo(pair):
@@ -48,19 +49,23 @@ def get_price_yahoo(pair):
             res = r.json()["chart"]["result"][0]
             closes = [c for c in res["indicators"]["quote"][0]["close"] if c is not None]
             if closes:
-                print(f"【entity-YAHOO¦canonical_name=Yahoo】 OK {pair}={closes[-1]}", flush=True)
+                print(f"YAHOO OK {pair}={closes[-1]}", flush=True)
                 return round(float(closes[-1]), PAIR_INFO[pair]["decimals"])
     except Exception as e:
-        print(f"【entity-YAHOO¦canonical_name=Yahoo】 FAIL {pair}: {e}", flush=True)
+        print(f"YAHOO FAIL {pair}: {e}", flush=True)
     return None
 
 def get_price(pair):
-    for fn in [get_price_tv, get_price_binance_vision, get_price_yahoo]:
-        p = fn(pair)
-        if p is not None and p > 0:
-            return p
+    # 1. Real Spot first
+    p = get_price_twelvedata(pair)
+    if p and p > 0:
+        return p
+    # 2. Yahoo Spot fallback (XAUUSD=X = Spot, NOT GC=F Futures)
+    p = get_price_yahoo(pair)
+    if p and p > 0:
+        return p
     print(f"PRICE FAIL ALL {pair}", flush=True)
     return 0
 
 def get_all_prices():
-    return {p: get_price(p) for p in TV_MAP}
+    return {p: get_price(p) for p in TWELVE_MAP}
