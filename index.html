@@ -30,28 +30,27 @@ body{background:#f2f2f2;color:#111;padding:12px;padding-bottom:40px}
 .wait{background:#f5f5f5;color:#888;border:1px solid #eee}
 .mode{background:#111;color:#fff}
 .modeMinor{background:#2563eb;color:#fff}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .mini{background:#f5f5f5;border-radius:12px;padding:10px}
 .mini small{color:#888;font-size:11px;font-weight:700}
 .mini b{font-size:14px;display:block;margin-top:4px;color:#111}
 .btn{width:100%;background:#111;color:#fff;border:none;padding:16px;border-radius:12px;font-weight:900;font-size:16px;cursor:pointer;margin-top:8px}
 .btn:active{transform:scale(.98)}
-.levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .levelBox{background:#f5f5f5;border-radius:12px;padding:10px}
 .levelBox small{color:#888;font-size:11px;font-weight:700}
 .levelBox b{font-size:15px;display:block;margin-top:3px;color:#111}
 .levelBox b.red{color:#e11d48}
 .levelBox b.green{color:#15803d}
 .reason{font-size:12px;color:#555;line-height:1.5;margin-top:10px;background:#f9f9f9;padding:10px;border-radius:10px}
-.entryBig{background:#111;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:12px;border-radius:12px;margin-top:10px}
+.entryBig{background:#111;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:10px;border-radius:12px;margin-top:8px}
 .entryBig span{font-size:11px;font-weight:700;display:block;color:#aaa;margin-bottom:3px}
-.entryMinor{background:#1e40af;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:12px;border-radius:12px;margin-top:10px}
+.entryMinor{background:#1e40af;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:10px;border-radius:12px;margin-top:8px}
 .entryMinor span{font-size:11px;font-weight:700;display:block;color:#bfdbfe;margin-bottom:3px}
 .confBar{height:8px;background:#eee;border-radius:10px;overflow:hidden;flex:1;margin:0 10px}
 .confFill{height:100%;background:#111}
 .confFillMinor{height:100%;background:#2563eb}
-.subBox{border:1px solid #eee;border-radius:16px;padding:12px;margin-top:12px;background:#fff}
-.subBox.minorBox{border-color:#dbeafe;background:#f8fbff}
+.signalRow{display:flex;gap:8px;align-items:center;padding:10px 0;border-top:1px solid #f0f0f0;margin-top:10px}
 </style>
 </head>
 <body>
@@ -89,49 +88,33 @@ function buildCards(){
     <div class="card" id="card-${pair}">
       <div class="row"><div><div style="color:#888;font-size:12px">${NAMES[pair]}</div><div class="price" id="price-${pair}">--</div></div>
       <div style="text-align:right"><div class="live"><div class="dot"></div> LIVE • 5s</div><div style="font-size:11px;color:#888;margin-top:6px" id="time-${pair}">Checking...</div></div></div>
-      <div class="subBox">
-        <div class="row" style="margin-top:2px;gap:6px;flex-wrap:wrap">
-          <span class="badge mode">LONG</span>
-          <span class="badge wait" id="biasBadge-${pair}">Checking...</span>
-          <span class="badge wait" id="signalBadge-${pair}">Checking...</span>
-        </div>
-        <div class="row" style="margin-top:12px"><div class="confBar"><div class="confFill" id="confFill-${pair}" style="width:0%"></div></div><span style="font-weight:800" id="conf-${pair}">CONF: 0%</span></div>
-        <div class="grid">
-          <div class="mini"><small>BIAS (ICT)</small><b id="bias-${pair}">Checking...</b></div>
-          <div class="mini"><small>SIGNAL (SMC)</small><b id="signal-${pair}">Checking...</b></div>
-          <div class="mini"><small>ICT BIAS + SWEEP + OB</small><b style="font-size:12px" id="ict-${pair}">Checking...</b></div>
-          <div class="mini"><small>SMC ChoCH + FVG + OB SCORE</small><b style="font-size:12px" id="smc-${pair}">Checking...</b></div>
-          <div class="mini"><small>ChoCH</small><b style="font-size:12px" id="choch-${pair}">Checking...</b></div>
-          <div class="mini"><small>FVG 50%</small><b style="font-size:12px" id="fvg-${pair}">Checking...</b></div>
-        </div>
-        <h3 style="margin:12px 0 8px;font-size:14px">🎯 Entry / SL / TP — LONG SMC OB LEVEL</h3>
-        <div class="entryBig"><span>SMC ENTRY — FVG 50% / OB</span><span id="entry-${pair}" style="font-size:18px">-- WAIT FOR LEVEL --</span></div>
-        <div class="levels">
-          <div class="levelBox"><small>OB / POI ZONE</small><b id="zone-${pair}">--</b></div>
-          <div class="levelBox"><small>STOP LOSS (Below POI)</small><b class="red" id="sl-${pair}">--</b></div>
-          <div class="levelBox"><small>TAKE PROFIT 1 (1:2)</small><b class="green" id="tp1-${pair}">--</b></div>
-          <div class="levelBox"><small>TAKE PROFIT 2 (1:3)</small><b class="green" id="tp2-${pair}">--</b></div>
-        </div>
-        <div style="font-size:12px;color:#888;margin-top:10px">Trigger: <b style="color:#111" id="trigger-${pair}">--</b></div>
-        <div class="reason" id="reason-${pair}">Checking pair...</div>
+      <div class="grid">
+        <div class="mini"><small>BIAS (ICT)</small><b id="bias-${pair}">Checking...</b></div>
+        <div class="mini"><small>SIGNAL (SMC)</small><b id="signal-${pair}">Checking...</b></div>
+        <div class="mini"><small>ICT BIAS + SWEEP + OB</small><b style="font-size:12px" id="ict-${pair}">Checking...</b></div>
+        <div class="mini"><small>SMC ChoCH + FVG + OB SCORE</small><b style="font-size:12px" id="smc-${pair}">Checking...</b></div>
+        <div class="mini"><small>ChoCH</small><b style="font-size:12px" id="choch-${pair}">Checking...</b></div>
+        <div class="mini"><small>FVG 50%</small><b style="font-size:12px" id="fvg-${pair}">Checking...</b></div>
       </div>
-      <div class="subBox minorBox">
-        <div class="row" style="margin-top:2px;gap:6px;flex-wrap:wrap">
-          <span class="badge modeMinor">MINOR</span>
-          <span class="badge wait" id="minorBiasBadge-${pair}">Checking...</span>
-          <span class="badge wait" id="minorSignalBadge-${pair}">Checking...</span>
-        </div>
-        <div class="row" style="margin-top:12px"><div class="confBar"><div class="confFillMinor" id="minorConfFill-${pair}" style="width:0%"></div></div><span style="font-weight:800" id="minorConf-${pair}">CONF: 0%</span></div>
-        <h3 style="margin:12px 0 8px;font-size:14px">⚡ Entry / SL / TP — MINOR SMC OB LEVEL</h3>
-        <div class="entryMinor"><span>MINOR ENTRY — FVG 50% / OB</span><span id="minorEntry-${pair}" style="font-size:18px">-- WAIT FOR LEVEL --</span></div>
-        <div class="levels">
-          <div class="levelBox"><small>OB / POI ZONE</small><b id="minorZone-${pair}">--</b></div>
-          <div class="levelBox"><small>STOP LOSS</small><b class="red" id="minorSl-${pair}">--</b></div>
-          <div class="levelBox"><small>TAKE PROFIT 1 (1:2)</small><b class="green" id="minorTp1-${pair}">--</b></div>
-          <div class="levelBox"><small>TAKE PROFIT 2 (1:3)</small><b class="green" id="minorTp2-${pair}">--</b></div>
-        </div>
-        <div class="reason" id="minorReason-${pair}">Checking MINOR...</div>
+      <div class="signalRow"><span class="badge mode">MAJOR</span><span class="badge wait" id="biasBadge-${pair}">Checking...</span><span class="badge wait" id="signalBadge-${pair}">Checking...</span><div class="confBar"><div class="confFill" id="confFill-${pair}" style="width:0%"></div></div><span style="font-weight:800;font-size:12px" id="conf-${pair}">0%</span></div>
+      <div class="entryBig"><span>MAJOR ENTRY — FVG 50% / OB</span><span id="entry-${pair}" style="font-size:18px">-- WAIT --</span></div>
+      <div class="levels">
+        <div class="levelBox"><small>MAJOR OB ZONE</small><b id="zone-${pair}">--</b></div>
+        <div class="levelBox"><small>MAJOR SL</small><b class="red" id="sl-${pair}">--</b></div>
+        <div class="levelBox"><small>MAJOR TP1 (1:2)</small><b class="green" id="tp1-${pair}">--</b></div>
+        <div class="levelBox"><small>MAJOR TP2 (1:3)</small><b class="green" id="tp2-${pair}">--</b></div>
       </div>
+      <div class="signalRow"><span class="badge modeMinor">MINOR</span><span class="badge wait" id="minorBiasBadge-${pair}">Checking...</span><span class="badge wait" id="minorSignalBadge-${pair}">Checking...</span><div class="confBar"><div class="confFillMinor" id="minorConfFill-${pair}" style="width:0%"></div></div><span style="font-weight:800;font-size:12px" id="minorConf-${pair}">0%</span></div>
+      <div class="entryMinor"><span>MINOR ENTRY — FVG 50% / OB</span><span id="minorEntry-${pair}" style="font-size:18px">-- WAIT --</span></div>
+      <div class="levels">
+        <div class="levelBox"><small>MINOR OB ZONE</small><b id="minorZone-${pair}">--</b></div>
+        <div class="levelBox"><small>MINOR SL</small><b class="red" id="minorSl-${pair}">--</b></div>
+        <div class="levelBox"><small>MINOR TP1 (1:2)</small><b class="green" id="minorTp1-${pair}">--</b></div>
+        <div class="levelBox"><small>MINOR TP2 (1:3)</small><b class="green" id="minorTp2-${pair}">--</b></div>
+      </div>
+      <div style="font-size:12px;color:#888;margin-top:10px">Trigger: <b style="color:#111" id="trigger-${pair}">--</b></div>
+      <div class="reason" id="reason-${pair}">Checking pair...</div>
+      <div class="reason" id="minorReason-${pair}" style="background:#eff6ff">Checking MINOR...</div>
     </div>`;
   });
   document.getElementById('allPairs').innerHTML = html;
@@ -147,39 +130,40 @@ async function loadAll(){
       const price = d.price || 0;
       document.getElementById(`price-${pair}`).innerText = price ? price.toLocaleString() : '--';
       document.getElementById(`time-${pair}`).innerText = 'Updated ' + new Date().toLocaleTimeString();
-      const longD = d.long || (d.type && d.type.includes('LONG') ? d : null);
+      const longD = d.long || (d.type && (d.type.includes('MAJOR') || d.type.includes('LONG')) ? d : null);
       const minorD = d.minor || (d.type && d.type.includes('MINOR') ? d : null);
+      const mainD = longD || minorD || d;
+      document.getElementById(`bias-${pair}`).innerText = mainD.bias_display || mainD.bias || '--';
+      document.getElementById(`signal-${pair}`).innerText = mainD.signal_display || mainD.signal || '--';
+      document.getElementById(`ict-${pair}`).innerText = mainD.ict || '--';
+      document.getElementById(`smc-${pair}`).innerText = mainD.smc || '--';
+      document.getElementById(`choch-${pair}`).innerText = mainD.choch || '--';
+      document.getElementById(`fvg-${pair}`).innerText = mainD.fvg || '--';
+      document.getElementById(`trigger-${pair}`).innerText = mainD.trigger_display || mainD.trigger || '--';
       if(longD){
         document.getElementById(`biasBadge-${pair}`).innerText = longD.bias || 'WAIT';
         document.getElementById(`signalBadge-${pair}`).innerText = longD.signal || 'WAIT';
         document.getElementById(`confFill-${pair}`).style.width = (longD.conf||0) + '%';
-        document.getElementById(`conf-${pair}`).innerText = 'CONF: ' + (longD.conf||0) + '%';
-        document.getElementById(`bias-${pair}`).innerText = longD.bias_display || longD.bias || '--';
-        document.getElementById(`signal-${pair}`).innerText = longD.signal_display || longD.signal || '--';
-        document.getElementById(`ict-${pair}`).innerText = longD.ict || '--';
-        document.getElementById(`smc-${pair}`).innerText = longD.smc || '--';
-        document.getElementById(`choch-${pair}`).innerText = longD.choch || '--';
-        document.getElementById(`fvg-${pair}`).innerText = longD.fvg || '--';
-        document.getElementById(`entry-${pair}`).innerText = longD.entry_level || '-- WAIT FOR LEVEL --';
+        document.getElementById(`conf-${pair}`).innerText = (longD.conf||0) + '%';
+        document.getElementById(`entry-${pair}`).innerText = longD.entry_level || '-- WAIT --';
         document.getElementById(`zone-${pair}`).innerText = (longD.min_entry && longD.max_entry) ? longD.min_entry + ' - ' + longD.max_entry : '--';
         document.getElementById(`sl-${pair}`).innerText = longD.sl || '--';
         document.getElementById(`tp1-${pair}`).innerText = longD.tp1 || '--';
         document.getElementById(`tp2-${pair}`).innerText = longD.tp2 || '--';
-        document.getElementById(`trigger-${pair}`).innerText = longD.trigger_display || longD.trigger || '--';
         document.getElementById(`reason-${pair}`).innerText = longD.reason || '';
       } else {
         document.getElementById(`biasBadge-${pair}`).innerText = 'WAIT';
         document.getElementById(`signalBadge-${pair}`).innerText = 'WAIT - No Sweep';
-        document.getElementById(`conf-${pair}`).innerText = 'CONF: 0%';
-        document.getElementById(`reason-${pair}`).innerText = d.long_reason || 'No LONG sweep yet';
-        document.getElementById(`entry-${pair}`).innerText = '-- WAIT FOR LEVEL --';
+        document.getElementById(`conf-${pair}`).innerText = '0%';
+        document.getElementById(`reason-${pair}`).innerText = d.long_reason || 'No MAJOR sweep yet';
+        document.getElementById(`entry-${pair}`).innerText = '-- WAIT --';
       }
       if(minorD){
         document.getElementById(`minorBiasBadge-${pair}`).innerText = minorD.bias || 'WAIT';
         document.getElementById(`minorSignalBadge-${pair}`).innerText = minorD.signal || 'WAIT';
         document.getElementById(`minorConfFill-${pair}`).style.width = (minorD.conf||0) + '%';
-        document.getElementById(`minorConf-${pair}`).innerText = 'CONF: ' + (minorD.conf||0) + '%';
-        document.getElementById(`minorEntry-${pair}`).innerText = minorD.entry_level || '-- WAIT FOR LEVEL --';
+        document.getElementById(`minorConf-${pair}`).innerText = (minorD.conf||0) + '%';
+        document.getElementById(`minorEntry-${pair}`).innerText = minorD.entry_level || '-- WAIT --';
         document.getElementById(`minorZone-${pair}`).innerText = (minorD.min_entry && minorD.max_entry) ? minorD.min_entry + ' - ' + minorD.max_entry : '--';
         document.getElementById(`minorSl-${pair}`).innerText = minorD.sl || '--';
         document.getElementById(`minorTp1-${pair}`).innerText = minorD.tp1 || '--';
@@ -188,9 +172,9 @@ async function loadAll(){
       } else {
         document.getElementById(`minorBiasBadge-${pair}`).innerText = 'WAIT';
         document.getElementById(`minorSignalBadge-${pair}`).innerText = 'WAIT - No Sweep';
-        document.getElementById(`minorConf-${pair}`).innerText = 'CONF: 0%';
+        document.getElementById(`minorConf-${pair}`).innerText = '0%';
         document.getElementById(`minorReason-${pair}`).innerText = d.minor_reason || 'No MINOR sweep yet';
-        document.getElementById(`minorEntry-${pair}`).innerText = '-- WAIT FOR LEVEL --';
+        document.getElementById(`minorEntry-${pair}`).innerText = '-- WAIT --';
       }
     });
   }catch(e){ console.log(e); }
