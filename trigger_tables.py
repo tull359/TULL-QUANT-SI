@@ -1,4 +1,4 @@
-# Tull SI - trigger_tables.py V12.7
+# Tull SI - trigger_tables.py V12.8
 PAIRS = ["XAUUSD", "BTCUSD"]
 PAIR_NAMES = {"XAUUSD": "GOLD", "BTCUSD": "BITCOIN"}
 TV_SYMBOLS = {"XAUUSD": "OANDA:XAUUSD", "BTCUSD": "BINANCE:BTCUSD"}
