@@ -1,24 +1,19 @@
-# Tull SI - brain.py V13.8 - REASON = H1 RBS / FVG / OCL / Support - NEXT ZONES WITH WHY
-# NEW: Every zone now says WHERE it came from + WHY
-#   Example: "H1 RBS 3710.50 + M5 FVG 3710-3712 + OCL 3710.80 + Support 3710.20"
-# FVG = Fair Value Gap - 3 candles where middle candle leaves a gap, price comes back to fill it
-# OCL = Highest Volume Candle Close
-# Support = Swing Low, Resistance = Swing High
-# KEPT: PAXG candles for XAU, BTCUSDT for BTC, NO Yahoo, NO UDF
+# Tull SI - brain.py V13.9 - FULL FILE - PASTE ALL - TREND + COUNTER-TREND
+# NEW: Counter-Trend Scalp - While waiting for BUY zone, SELL to liquidity / key level. While waiting for SELL zone, BUY to liquidity.
+# Example: HTF Bullish, price at H1 SBR Resistance 3728 + Shooting Star = COUNTER SELL to 3710 Buy Zone (liquidity)
+# KEPT: PAXG candles XAU, BTCUSDT BTC, NO Yahoo, FVG / RBS / SBR / OCL / Support / Resistance / BOS / 3rd Tap / Strong OB
 import requests
 from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
-
 CONFIG = {
     "XAUUSD": {"sl_major": 4.0, "tp_major": 8.0, "sl_minor": 2.0, "tp_minor": 4.0, "tv": "OANDA:XAUUSD"},
-    "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0, "tv": "【entity-BINANCE¦canonical_name=Binance】:BTCUSD"},
+    "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0, "tv": "【entity-BINANCE¦canonical_name=BINANCE】:BTCUSD"},
 }
 NEWS_TIMES = [
     ("2026-12-04T13:30:00Z", "NFP / Jobs", "VOLATILE - Expect Big Move"),
     ("2026-12-10T13:30:00Z", "CPI Inflation", "VOLATILE - Expect Big Move"),
     ("2026-12-17T19:00:00Z", "FOMC / Fed Rate", "VOLATILE - Expect Big Move"),
 ]
-
 def get_gold_spot():
     try:
         r = requests.get("https://data-asg.goldprice.org/dbXRates/USD", timeout=6, headers={"User-Agent": "Mozilla/5.0"})
@@ -33,23 +28,21 @@ def get_gold_spot():
     try:
         r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", timeout=6)
         d = r.json(); price = float(d.get("price", 0))
-        if 1000 < price < 10000: return price, " 【entity-Binance¦canonical_name=Binance】 PAXG Spot ✅ (Gold)"
+        if 1000 < price < 10000: return price, "【entity-Binance¦canonical_name=BINANCE】 PAXG Spot ✅ (Gold)"
     except: pass
     return 0, "Gold Spot Fail"
-
 def get_btc_spot():
     try:
         r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6)
         d = r.json(); price = float(d.get("price", 0))
-        if price > 1000: return price, " 【entity-Binance¦canonical_name=Binance】 BTCUSDT Spot ✅"
+        if price > 1000: return price, "【entity-Binance¦canonical_name=BINANCE】 BTCUSDT Spot ✅"
     except: pass
     try:
         r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=6)
         d = r.json(); price = float(d["data"]["amount"])
-        if price > 1000: return price, " 【entity-Coinbase¦canonical_name=Coinbase】 BTC Spot ✅"
+        if price > 1000: return price, "【entity-Coinbase¦canonical_name=Coinbase】 BTC Spot ✅"
     except: pass
     return 0, "BTC Spot Fail"
-
 def get_spot_price(pair="XAUUSD"):
     if pair == "XAUUSD":
         price, src = get_gold_spot()
@@ -59,10 +52,9 @@ def get_spot_price(pair="XAUUSD"):
         if price > 0: return price, src
     try:
         m5 = fetch_candles(pair, "5m", 5)
-        if m5 and m5[-1]["close"] > 0: return m5[-1]["close"], " 【entity-Binance¦canonical_name=Binance】 Candle Last Close ✅"
+        if m5 and m5[-1]["close"] > 0: return m5[-1]["close"], "【entity-Binance¦canonical_name=BINANCE】 Candle Last Close ✅"
     except: pass
     return 0, "No Price"
-
 def _in_session():
     now = datetime.now(timezone.utc) + timedelta(hours=3); mins = now.hour*60 + now.minute
     if 600 <= mins <= 780: return True, "London"
@@ -75,7 +67,6 @@ def _in_news():
         diff = (dt - now).total_seconds() / 60
         if 0 <= diff <= 30: return True, f"📰 NEWS IN {int(diff)} MINS: {name} - {bias}", bias
     return False, None, "No News"
-
 def fetch_from_binance_symbol(symbol, interval="5m", limit=200):
     try:
         m = {"1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h"}.get(interval,"5m")
@@ -84,7 +75,6 @@ def fetch_from_binance_symbol(symbol, interval="5m", limit=200):
         if not isinstance(data, list) or len(data)==0: return []
         return [{"time": datetime.fromtimestamp(row[0]/1000), "open": float(row[1]), "high": float(row[2]), "low": float(row[3]), "close": float(row[4]), "volume": float(row[5])} for row in data]
     except: return []
-
 def fetch_candles(pair, interval="15m", days=5):
     limit = 200 if interval in ["1m","5m","15m"] else 100
     if pair == "BTCUSD":
@@ -97,7 +87,6 @@ def fetch_candles(pair, interval="15m", days=5):
         c2 = fetch_from_binance_symbol("XAUTUSDT", interval, limit)
         if c2: return c2
         return []
-
 def find_swings(candles, n=2):
     highs=[]; lows=[]
     for i in range(n, len(candles)-n):
@@ -105,24 +94,17 @@ def find_swings(candles, n=2):
         if h==max(c["high"] for c in candles[i-n:i+n+1]): highs.append((i,h))
         if l==min(c["low"] for c in candles[i-n:i+n+1]): lows.append((i,l))
     return highs,lows
-
-# ============ NEW V13.8 - FVG + SUPPORT/RESISTANCE + OCL WITH TIMEFRAME ============
 def detect_fvg(candles, tf_label="M5"):
-    # FVG = Fair Value Gap: Candle 1 High < Candle 3 Low (Bullish FVG) OR Candle 1 Low > Candle 3 High (Bearish FVG)
-    # Price often comes back to fill the gap -> Entry Zone
     fvgs=[]
     for i in range(1, len(candles)-1):
-        c1=candles[i-1]; c2=candles[i]; c3=candles[i+1]
-        # Bullish FVG - gap up, price left gap below, will pull back to fill
+        c1=candles[i-1]; c3=candles[i+1]
         if c1["high"] < c3["low"]:
             gap_top=c3["low"]; gap_bottom=c1["high"]; mid=(gap_top+gap_bottom)/2
             fvgs.append({"tf":tf_label,"type":"FVG","dir":1,"top":round(gap_top,2),"bottom":round(gap_bottom,2),"mid":round(mid,2),"price":round(mid,2),"txt":f"{tf_label} FVG Bullish {gap_bottom:.2f}-{gap_top:.2f}"})
-        # Bearish FVG - gap down
         if c1["low"] > c3["high"]:
             gap_top=c1["low"]; gap_bottom=c3["high"]; mid=(gap_top+gap_bottom)/2
             fvgs.append({"tf":tf_label,"type":"FVG","dir":-1,"top":round(gap_top,2),"bottom":round(gap_bottom,2),"mid":round(mid,2),"price":round(mid,2),"txt":f"{tf_label} FVG Bearish {gap_bottom:.2f}-{gap_top:.2f}"})
     return fvgs
-
 def detect_sbr_rbs_with_tf(candles, tf_label="M5"):
     if len(candles)<10: return None
     highs,lows=find_swings(candles,2)
@@ -135,7 +117,6 @@ def detect_sbr_rbs_with_tf(candles, tf_label="M5"):
             if candles[j]["close"]<sl:
                 return {"price":sl,"kind":"SBR","dir":-1,"tf":tf_label,"txt":f"{tf_label} SBR {sl:.2f} - Old Support now Resistance"}
     return None
-
 def detect_ocl_with_tf(candles, tf_label="M5"):
     if len(candles)<20: return None
     window=candles[-50:]
@@ -145,22 +126,16 @@ def detect_ocl_with_tf(candles, tf_label="M5"):
         if c["volume"]>=max_vol*0.95:
             return {"price":c["close"],"tf":tf_label,"txt":f"{tf_label} OCL {c['close']:.2f} - Highest Volume Candle Close"}
     return None
-
 def detect_support_resistance(candles, tf_label="M5"):
-    # Swing High = Resistance, Swing Low = Support
     highs,lows=find_swings(candles,2)
     out=[]
     if lows: out.append({"price":lows[-1][1],"tf":tf_label,"type":"Support","dir":1,"txt":f"{tf_label} Support {lows[-1][1]:.2f} - Swing Low"})
     if highs: out.append({"price":highs[-1][1],"tf":tf_label,"type":"Resistance","dir":-1,"txt":f"{tf_label} Resistance {highs[-1][1]:.2f} - Swing High"})
     return out
-
 def detect_sbr_rbs(candles):
-    r=detect_sbr_rbs_with_tf(candles,"M5")
-    return r
+    return detect_sbr_rbs_with_tf(candles,"M5")
 def detect_ocl(candles):
-    r=detect_ocl_with_tf(candles,"M5")
-    return r
-
+    return detect_ocl_with_tf(candles,"M5")
 def detect_bos(candles, tf_label="M5"):
     if len(candles)<10: return 0,None,f"No BOS {tf_label}"
     highs,lows=find_swings(candles,2)
@@ -170,7 +145,6 @@ def detect_bos(candles, tf_label="M5"):
     if last["close"]>prev_high: return 1,prev_high,f"{tf_label} BOS UP ✅ Broke {prev_high:.2f}"
     if last["close"]<prev_low: return -1,prev_low,f"{tf_label} BOS DOWN ✅ Broke {prev_low:.2f}"
     return 0,None,f"No BOS {tf_label}"
-
 def detect_htf_bias(candles):
     bos_dir,_,bos_txt=detect_bos(candles,"H1")
     if bos_dir==1: return 1,f"H1 BOS Bullish - {bos_txt}"
@@ -179,7 +153,6 @@ def detect_htf_bias(candles):
         if candles[-1]["close"]>candles[-10]["close"]: return 1,"H1 Bias Bullish - Higher close"
         if candles[-1]["close"]<candles[-10]["close"]: return -1,"H1 Bias Bearish - Lower close"
     return 0,"H1 Bias Neutral"
-
 def detect_third_tap(candles, direction):
     if len(candles)<20: return False,"No Trendline"
     highs,lows=find_swings(candles,2)
@@ -190,7 +163,6 @@ def detect_third_tap(candles, direction):
     slope=(y2-y1)/(i2-i1); projected=y2+slope*(i3-i2)
     if abs(y3-projected)/max(abs(projected),1)<0.0015: return True,f"3rd Tap ✅ Trendline {projected:.2f}"
     return False,"No 3rd Tap"
-
 def detect_candle_trigger(candles):
     if len(candles)<2: return 0,"No Candle"
     prev=candles[-2]; curr=candles[-1]
@@ -204,7 +176,6 @@ def detect_candle_trigger(candles):
     if upper_wick>rng*0.6 and body<rng*0.3: return -1,"Shooting Star ✅"
     if body<rng*0.1: return 0,"Doji - Wait"
     return 0,"No Trigger Candle"
-
 def detect_strong_ob(candles, direction):
     if len(candles)<12: return False,"No Strong OB"
     prev=candles[-2]; curr=candles[-1]
@@ -216,7 +187,6 @@ def detect_strong_ob(candles, direction):
     swept=(curr["low"]<recent_low) if direction==1 else (curr["high"]>recent_high)
     if swept: return True,"STRONG OB ✅ Engulf + Sweep"
     return False,"Weak OB - No Sweep"
-
 def pick_zone(candles, direction, tf_label="M5"):
     sbr=detect_sbr_rbs_with_tf(candles,tf_label)
     if sbr and sbr["dir"]==direction:
@@ -228,7 +198,6 @@ def pick_zone(candles, direction, tf_label="M5"):
     ocl=detect_ocl_with_tf(candles,tf_label)
     if ocl:
         return {"dir":direction,"mid":ocl["price"],"top":ocl["price"]+1,"bottom":ocl["price"]-1,"age":0,"type":f"{tf_label} OCL"}, ocl["txt"]
-    # FVG as zone if nothing else
     fvgs=detect_fvg(candles,tf_label)
     if fvgs:
         f=[x for x in fvgs if x["dir"]==direction]
@@ -236,12 +205,8 @@ def pick_zone(candles, direction, tf_label="M5"):
             last=f[-1]
             return {"dir":direction,"mid":last["mid"],"top":last["top"],"bottom":last["bottom"],"age":0,"type":f"{tf_label} FVG"}, last["txt"]
     return None,"No Zone"
-
-# ============ V13.8 - BUILD REASON WITH TF + ZONE TYPE ============
 def build_reason_parts(pair, price, m5_candles, h1_candles):
-    # Returns list of reasons like "H1 RBS 3710.50", "M5 FVG 3710-3712", "H1 OCL 3710.80", "H1 Support 3710.20"
     parts=[]
-    # H1
     h1_rbs=detect_sbr_rbs_with_tf(h1_candles,"H1") if h1_candles else None
     if h1_rbs: parts.append(h1_rbs["txt"])
     h1_ocl=detect_ocl_with_tf(h1_candles,"H1") if h1_candles else None
@@ -250,7 +215,6 @@ def build_reason_parts(pair, price, m5_candles, h1_candles):
     for s in h1_sr: parts.append(s["txt"])
     h1_fvgs=detect_fvg(h1_candles,"H1") if h1_candles else []
     if h1_fvgs: parts.append(h1_fvgs[-1]["txt"] + " (unfilled)")
-    # M5
     m5_rbs=detect_sbr_rbs_with_tf(m5_candles,"M5") if m5_candles else None
     if m5_rbs: parts.append(m5_rbs["txt"])
     m5_ocl=detect_ocl_with_tf(m5_candles,"M5") if m5_candles else None
@@ -260,43 +224,32 @@ def build_reason_parts(pair, price, m5_candles, h1_candles):
     m5_fvgs=detect_fvg(m5_candles,"M5") if m5_candles else []
     if m5_fvgs: parts.append(m5_fvgs[-1]["txt"] + " (unfilled)")
     return parts
-
 def find_next_zones_v138(pair, price, m5_candles, h1_candles):
-    # Each zone now has: reason = "H1 RBS + M5 FVG + OCL" etc, and tf
     zones=[]
     if not m5_candles or price==0: return zones
-    # Collect all candidates with reason
     candidates=[]
-    # H1 RBS/SBR
     h1_rbs=detect_sbr_rbs_with_tf(h1_candles,"H1") if h1_candles else None
     if h1_rbs: candidates.append({"dir":h1_rbs["dir"],"type":f"H1 {h1_rbs['kind']}","price":round(h1_rbs["price"],2),"top":round(h1_rbs["price"]+1,2),"bottom":round(h1_rbs["price"]-1,2),"tf":"H1","reason":h1_rbs["txt"]})
-    # M5 RBS/SBR
     m5_rbs=detect_sbr_rbs_with_tf(m5_candles,"M5") if m5_candles else None
     if m5_rbs: candidates.append({"dir":m5_rbs["dir"],"type":f"M5 {m5_rbs['kind']}","price":round(m5_rbs["price"],2),"top":round(m5_rbs["price"]+1,2),"bottom":round(m5_rbs["price"]-1,2),"tf":"M5","reason":m5_rbs["txt"]})
-    # H1 + M5 FVGs - closest to price
     for tf_c, tf_l in [(h1_candles,"H1"),(m5_candles,"M5")]:
         fvgs=detect_fvg(tf_c,tf_l) if tf_c else []
-        # Only keep FVGs near price (within 20 for XAU, 500 for BTC)
         near_limit=20 if pair=="XAUUSD" else 500
         for f in fvgs[-3:]:
             if abs(f["mid"]-price) < near_limit:
                 candidates.append({"dir":f["dir"],"type":f"{tf_l} FVG","price":round(f["mid"],2),"top":round(f["top"],2),"bottom":round(f["bottom"],2),"tf":tf_l,"reason":f["txt"]})
-    # H1 + M5 OCL
     for tf_c, tf_l in [(h1_candles,"H1"),(m5_candles,"M5")]:
         ocl=detect_ocl_with_tf(tf_c,tf_l) if tf_c else None
         if ocl:
             d=1 if ocl["price"] < price else -1
             candidates.append({"dir":d,"type":f"{tf_l} OCL","price":round(ocl["price"],2),"top":round(ocl["price"]+1,2),"bottom":round(ocl["price"]-1,2),"tf":tf_l,"reason":ocl["txt"]})
-    # H1 Support / Resistance
     for s in detect_support_resistance(h1_candles,"H1") if h1_candles else []:
         candidates.append({"dir":s["dir"],"type":f"H1 {s['type']}","price":round(s["price"],2),"top":round(s["price"]+1,2),"bottom":round(s["price"]-1,2),"tf":"H1","reason":s["txt"]})
     for s in detect_support_resistance(m5_candles,"M5") if m5_candles else []:
         candidates.append({"dir":s["dir"],"type":f"M5 {s['type']}","price":round(s["price"],2),"top":round(s["price"]+1,2),"bottom":round(s["price"]-1,2),"tf":"M5","reason":s["txt"]})
-    # Add distance + merge zones that are very close (confluence) - e.g. H1 RBS + M5 FVG at same price = STRONG
     for c in candidates:
         c["distance"]=round(abs(price-c["price"]),2)
     candidates=sorted(candidates, key=lambda x: x["distance"])
-    # Merge: group candidates within 2 (XAU) / 50 (BTC) of each other -> one zone with combined reason
     merge_tol=2.0 if pair=="XAUUSD" else 50.0
     merged=[]
     used=[False]*len(candidates)
@@ -306,37 +259,95 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
         for j in range(i+1, len(candidates)):
             if not used[j] and abs(candidates[j]["price"]-c["price"]) <= merge_tol and candidates[j]["dir"]==c["dir"]:
                 group.append(candidates[j]); used[j]=True
-        # Combined reason = all in group
         reasons=" + ".join([g["reason"] for g in group])
         types=" + ".join(sorted(set([g["type"] for g in group])))
         avg_price=round(sum(g["price"] for g in group)/len(group),2)
         top=round(max(g["top"] for g in group),2); bottom=round(min(g["bottom"] for g in group),2)
         merged.append({"dir":c["dir"],"type":types,"price":avg_price,"top":top,"bottom":bottom,"tf":c["tf"],"reason":reasons,"distance":round(abs(price-avg_price),2),"confluence":len(group),"txt":f"{'BUY' if c['dir']==1 else 'SELL'} Zone {avg_price:.2f} - {types} - {abs(price-avg_price):.2f} away - WHY: {reasons}"})
     merged=sorted(merged, key=lambda x: (-x["confluence"], x["distance"]))
-    # Pick best BUY (below price) and best SELL (above price) + 2nd each
     buy_z=[z for z in merged if z["dir"]==1 and z["price"] < price]
     sell_z=[z for z in merged if z["dir"]==-1 and z["price"] > price]
-    # Also allow BUY zones slightly above? No - BUY must be below, SELL above for pullback
     out=[]
     if buy_z: out.append({**buy_z[0], "label":"NEXT BUY ZONE 🎯"})
     if sell_z: out.append({**sell_z[0], "label":"NEXT SELL ZONE 🎯"})
     if len(buy_z)>1: out.append({**buy_z[1], "label":"2nd BUY ZONE"})
     if len(sell_z)>1: out.append({**sell_z[1], "label":"2nd SELL ZONE"})
     return out
-
+# ============ NEW V13.9 - COUNTER-TREND SCALP ============
+def build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t):
+    # Counter = AGAINST H1 trend. Only when price is AT opposite zone.
+    # If H1 Bullish, we look for SELL at Sell Zone -> TP = Buy Zone (liquidity)
+    # If H1 Bearish, we look for BUY at Buy Zone -> TP = Sell Zone (liquidity)
+    # Rules: Must be at zone (within SL distance), must have rejection candle (Shooting Star / Bearish Engulfing for SELL, Hammer / Bullish Engulfing for BUY)
+    # TP = opposite zone (liquidity), SL = just beyond zone. Risk smaller, TP bigger - good R:R. Mark as COUNTER, lower conf.
+    cfg=CONFIG[pair]
+    empty={"signal":"WAIT","conf":0,"reason":"No Counter setup - Price not at opposite zone","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No Counter","step":"WAIT FOR TREND ZONE","entry_type":"--","bias":"NEUTRAL","is_counter":False}
+    if htf_dir==0 or not next_zones or not entry_candles:
+        return empty
+    # Find opposite zone
+    if htf_dir==1:
+        # Trend BUY, Counter SELL
+        sell_zones=[z for z in next_zones if z["dir"]==-1]
+        buy_zones=[z for z in next_zones if z["dir"]==1]
+        if not sell_zones: return empty
+        zone=sell_zones[0]
+        counter_dir=-1
+        liq_zone=buy_zones[0] if buy_zones else None
+        # Price must be NEAR sell zone (within 4 for XAU, 100 for BTC) - price reached resistance
+        near_tol=4.0 if pair=="XAUUSD" else 120.0
+        dist=abs(price-zone["price"])
+        if dist>near_tol:
+            return {"signal":"WAIT","conf":30,"reason":f"COUNTER SELL waiting: Price {price:.2f} is {dist:.2f} away from SELL Zone {zone['price']:.2f} ({zone['type']}) - Wait price to reach resistance, then SELL to liquidity {liq_zone['price'] if liq_zone else '--'}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":f"Wait price to reach {zone['type']} {zone['price']:.2f}","step":f"WATCH SELL ZONE {zone['price']:.2f}","entry_type":zone["type"],"bias":"BEARISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
+        # At zone - need rejection candle
+        if candle_dir!=-1:
+            return {"signal":"WAIT","conf":45,"reason":f"COUNTER SELL: Price AT SELL Zone {zone['price']:.2f} ({zone['type']}) - WHY: {zone.get('reason','')} - Waiting rejection candle (Shooting Star / Bearish Engulfing). Now: {candle_txt}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":"At SELL Zone - Wait Shooting Star / Bearish Engulfing","step":"AT SELL ZONE - WAIT REJECTION","entry_type":zone["type"],"bias":"BEARISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
+        # Got rejection - GIVE COUNTER SELL
+        entry=round(zone["price"],2)
+        sl_buf=cfg["sl_minor"]  # tighter SL for counter
+        sl=round(entry+sl_buf,2)
+        tp1=round(price - cfg["tp_minor"],2) if liq_zone is None else round(liq_zone["price"],2)
+        # TP2 = liquidity zone, TP1 = halfway
+        tp2=tp1
+        tp1=round(entry - (entry-tp1)*0.5,2)
+        reason=f"COUNTER-TREND SELL 🔄 AGAINST H1 BULLISH: Price hit H1 SBR / Resistance {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | SELL towards liquidity / Buy Zone {liq_zone['price'] if liq_zone else '--'} | Take profit at liquidity, then flip to TREND BUY. Smaller size - Counter = higher risk."
+        trigger=f"COUNTER SELL: {zone['type']} + {candle_txt} + Sell to Liquidity"
+        if in_news: trigger+=f" | 📰 NEWS POWER"
+        return {"signal":"COUNTER SELL","conf":78,"reason":reason,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,"trigger":trigger,"step":"ENTER COUNTER SELL - SMALL SIZE - TP = LIQUIDITY","entry_type":f"COUNTER {zone['type']}","bias":"BEARISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
+    else:
+        # Trend SELL, Counter BUY
+        buy_zones=[z for z in next_zones if z["dir"]==1]
+        sell_zones=[z for z in next_zones if z["dir"]==-1]
+        if not buy_zones: return empty
+        zone=buy_zones[0]
+        liq_zone=sell_zones[0] if sell_zones else None
+        near_tol=4.0 if pair=="XAUUSD" else 120.0
+        dist=abs(price-zone["price"])
+        if dist>near_tol:
+            return {"signal":"WAIT","conf":30,"reason":f"COUNTER BUY waiting: Price {price:.2f} is {dist:.2f} away from BUY Zone {zone['price']:.2f} ({zone['type']}) - Wait price to reach support, then BUY to liquidity {liq_zone['price'] if liq_zone else '--'}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":f"Wait price to reach {zone['type']} {zone['price']:.2f}","step":f"WATCH BUY ZONE {zone['price']:.2f}","entry_type":zone["type"],"bias":"BULLISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
+        if candle_dir!=1:
+            return {"signal":"WAIT","conf":45,"reason":f"COUNTER BUY: Price AT BUY Zone {zone['price']:.2f} ({zone['type']}) - WHY: {zone.get('reason','')} - Waiting rejection candle (Hammer / Bullish Engulfing). Now: {candle_txt}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":"At BUY Zone - Wait Hammer / Bullish Engulfing","step":"AT BUY ZONE - WAIT REJECTION","entry_type":zone["type"],"bias":"BULLISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
+        entry=round(zone["price"],2)
+        sl_buf=cfg["sl_minor"]
+        sl=round(entry-sl_buf,2)
+        tp1=round(price + cfg["tp_minor"],2) if liq_zone is None else round(liq_zone["price"],2)
+        tp2=tp1
+        tp1=round(entry + (tp1-entry)*0.5,2)
+        reason=f"COUNTER-TREND BUY 🔄 AGAINST H1 BEARISH: Price hit H1 RBS / Support {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | BUY towards liquidity / Sell Zone {liq_zone['price'] if liq_zone else '--'} | Take profit at liquidity, then flip to TREND SELL. Smaller size - Counter = higher risk."
+        trigger=f"COUNTER BUY: {zone['type']} + {candle_txt} + Buy to Liquidity"
+        if in_news: trigger+=f" | 📰 NEWS POWER"
+        return {"signal":"COUNTER BUY","conf":78,"reason":reason,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,"trigger":trigger,"step":"ENTER COUNTER BUY - SMALL SIZE - TP = LIQUIDITY","entry_type":f"COUNTER {zone['type']}","bias":"BULLISH (COUNTER)","is_counter":True,"next_zones":next_zones,"counter_zone":zone,"liquidity_target":liq_zone}
 def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, news_t, news_bias):
     cfg=CONFIG[pair]
     if mode=="MAJOR":
         sl_buf=cfg["sl_major"]; tp_min=cfg["tp_major"]; max_dist=MAX_ENTRY_DISTANCE.get(pair,8.0)
-        entry_candles=fetch_candles(pair,"5m",5); htf_candles=fetch_candles(pair,"1h",10); label="MAJOR M5"; tf_label="M5"; htf_label="H1"
+        entry_candles=fetch_candles(pair,"5m",5); htf_candles=fetch_candles(pair,"1h",10); label="MAJOR M5"; tf_label="M5"
     else:
         sl_buf=cfg["sl_minor"]; tp_min=cfg["tp_minor"]; max_dist=MAX_ENTRY_DISTANCE.get(pair,4.0)/2
-        entry_candles=fetch_candles(pair,"1m",5); htf_candles=fetch_candles(pair,"15m",5); label="MINOR M1 SCALP"; tf_label="M1"; htf_label="M15"
-    # NEXT ZONES V13.8 with reason
+        entry_candles=fetch_candles(pair,"1m",5); htf_candles=fetch_candles(pair,"15m",5); label="MINOR M1 SCALP"; tf_label="M1"
     next_zones=find_next_zones_v138(pair, price, entry_candles, htf_candles) if entry_candles else []
     reason_parts=build_reason_parts(pair, price, entry_candles, htf_candles) if entry_candles else []
     if not entry_candles:
-        return {"signal":"WAIT","conf":0,"reason":"No Binance candles","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No candles","entry_type":"--","bias":"NEUTRAL","next_zones":[],"reason_parts":[],"reason_short":"No data"}
+        return {"signal":"WAIT","conf":0,"reason":"No Binance candles","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No candles","entry_type":"--","bias":"NEUTRAL","next_zones":[],"reason_parts":[],"reason_short":"No data","counter":{"signal":"WAIT","reason":"No data"}}
     htf_dir,htf_txt=detect_htf_bias(htf_candles) if htf_candles else (0,"H1: No data")
     bos_dir,bos_level,bos_txt=detect_bos(entry_candles,tf_label)
     h1_bos_dir,_,h1_bos_txt=detect_bos(htf_candles,"H1") if htf_candles else (0,None,"No H1 BOS")
@@ -366,9 +377,10 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     bias="BULLISH" if direction==1 else ("BEARISH" if direction==-1 else "NEUTRAL")
     if htf_dir==1 and direction==0: bias="BULLISH"
     if htf_dir==-1 and direction==0: bias="BEARISH"
-    # REASON SHORT - e.g. "H1 RBS + M5 FVG + H1 OCL + H1 Support"
     reason_short = " + ".join([p.split(" - ")[0] if " - " in p else p for p in reason_parts[:4]]) if reason_parts else "No Zone"
     alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {h1_bos_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | REASON: {reason_short}"
+    # COUNTER SIGNAL - always calculate
+    counter=build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t)
     missing=[]
     if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label}")
     if zone is None and direction!=0: missing.append("No Zone yet")
@@ -376,14 +388,14 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     signal="WAIT"; trigger="Waiting BOS"; reason="Waiting"; conf=40; step="GET READY"; entry=sl=tp1=tp2=tp3=None
     if direction!=0 and not missing and zone is not None:
         signal="SNIPER BUY" if direction==1 else "SNIPER SELL"
-        trigger=f"{label} BOS + {entry_type} + {candle_txt}" + (" + 3rd Tap ✅" if third_tap_ok else "") + (" + Strong OB ✅" if strong_ob_ok else "") + (f" + OCL ✅" if ocl_near else "")
+        trigger=f"TREND {label} BOS + {entry_type} + {candle_txt}" + (" + 3rd Tap ✅" if third_tap_ok else "") + (" + Strong OB ✅" if strong_ob_ok else "") + (f" + OCL ✅" if ocl_near else "")
         entry=round(entry_val,2)
         if direction==1:
             sl=round(entry-sl_buf,2); tp1=round(entry+tp_min,2); tp2=round(entry+tp_min*2,2); tp3=round(entry+tp_min*3,2)
-            reason=f"{label} BUY: {h1_bos_txt} | {bos_txt} | WHY: {reason_short} | Zone: {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | {sess_name}"
+            reason=f"TREND {label} BUY: {h1_bos_txt} | {bos_txt} | WHY: {reason_short} | Zone: {zone_txt} | {candle_txt} | {htf_txt} | Conf {confluence}/7 | {sess_name}"
         else:
             sl=round(entry+sl_buf,2); tp1=round(entry-tp_min,2); tp2=round(entry-tp_min*2,2); tp3=round(entry-tp_min*3,2)
-            reason=f"{label} SELL: {h1_bos_txt} | {bos_txt} | WHY: {reason_short} | Zone: {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | {sess_name}"
+            reason=f"TREND {label} SELL: {h1_bos_txt} | {bos_txt} | WHY: {reason_short} | Zone: {zone_txt} | {candle_txt} | {htf_txt} | Conf {confluence}/7 | {sess_name}"
         conf=85
         if confluence>=5: conf=96
         elif confluence>=4: conf=92
@@ -392,7 +404,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         if strong_ob_ok: conf=min(98,conf+3)
         if candle_dir==direction: conf=min(98,conf+2)
         if in_news: conf=min(99,conf+10); trigger += f" | 📰 NEWS POWER +10%"; reason += f" | 📰 NEWS POWER +10% - {news_t}"
-        step=f"ENTER NOW - {entry_type} - WHY: {reason_short} - Conf {confluence}/7"
+        step=f"ENTER TREND NOW - {entry_type} - WHY: {reason_short} - Conf {confluence}/7"
     elif direction!=0:
         reason=f"{label} waiting: "+" | ".join(missing)+f" | WHY: {reason_short} | {alchemist_txt}"
         if next_zones: reason += " | NEXT ZONES: " + " | ".join([z["txt"] for z in next_zones])
@@ -407,8 +419,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         dist=abs(price-entry)
         if dist>max_dist:
             signal="WAIT"; trigger="SIGNAL EXPIRED - DO NOT CHASE"; reason=f"Entry {entry:.2f} but price {price:.2f} moved {dist:.2f} (max {max_dist:.2f}). WAIT next BOS. | WHY: {reason_short} | NEXT: " + " | ".join([z["txt"] for z in next_zones]); conf=30; step="WAIT - EXPIRED"; entry=sl=tp1=tp2=tp3=None
-    return {"signal":signal,"conf":conf,"reason":reason,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones}
-
+    return {"signal":signal,"conf":conf,"reason":reason,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
 def backtest_best(pair="XAUUSD", lookback=100):
     cfg=CONFIG.get(pair,CONFIG["XAUUSD"])
     candles=fetch_candles(pair,"5m",5)
@@ -438,8 +449,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.8 - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
-
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.9 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
     price, price_source=get_spot_price(pair)
@@ -454,9 +464,13 @@ def analyze(pair="XAUUSD"):
     main=major if "SNIPER" in major["signal"] else (minor if "SNIPER" in minor["signal"] else major)
     main_type="MAJOR" if main is major else ("MINOR SCALP" if main is minor else "WAIT")
     next_zones = major.get("next_zones", []) or minor.get("next_zones", [])
+    # Counter = from MAJOR (most important). If MAJOR counter is WAIT but MINOR counter is active, use MINOR.
+    counter = major.get("counter", {})
+    if "COUNTER" not in counter.get("signal","") and "COUNTER" in minor.get("counter",{}).get("signal",""):
+        counter = minor.get("counter", {})
     return {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.8 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.9 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"reason_short":main.get("reason_short",""),"reason_parts":main.get("reason_parts",[]),
         "conf":main["conf"],"step":main["step"],"alchemist":main["alchemist"],"news":news_t if in_news else "No News",
         "news_active":in_news,"min_entry":main["entry"],"max_entry":main["entry"],"entry_level":main["entry"],
@@ -465,7 +479,16 @@ def analyze(pair="XAUUSD"):
         "entry_type":major["entry_type"],"next_zones": next_zones,
         "next_buy": next((z for z in next_zones if z["dir"]==1), None),
         "next_sell": next((z for z in next_zones if z["dir"]==-1), None),
-        "major":{"signal":major["signal"],"entry":major["entry"],"sl":major["sl"],"tp1":major["tp1"],"tp2":major["tp2"],"tp3":major["tp3"],"conf":major["conf"],"trigger":major["trigger"],"reason":major["reason"],"reason_short":major.get("reason_short",""),"step":major["step"],"entry_type":major["entry_type"],"alchemist":major["alchemist"],"next_zones":major.get("next_zones",[])},
-        "minor":{"signal":minor["signal"],"entry":minor["entry"],"sl":minor["sl"],"tp1":minor["tp1"],"tp2":minor["tp2"],"tp3":minor["tp3"],"conf":minor["conf"],"trigger":minor["trigger"],"reason":minor["reason"],"reason_short":minor.get("reason_short",""),"step":minor["step"],"entry_type":minor["entry_type"],"alchemist":minor["alchemist"],"next_zones":minor.get("next_zones",[])},
+        "counter": counter,
+        "counter_signal": counter.get("signal","WAIT"),
+        "counter_entry": counter.get("entry"),
+        "counter_sl": counter.get("sl"),
+        "counter_tp1": counter.get("tp1"),
+        "counter_tp2": counter.get("tp2"),
+        "counter_reason": counter.get("reason",""),
+        "counter_trigger": counter.get("trigger",""),
+        "counter_step": counter.get("step",""),
+        "major":{"signal":major["signal"],"entry":major["entry"],"sl":major["sl"],"tp1":major["tp1"],"tp2":major["tp2"],"tp3":major["tp3"],"conf":major["conf"],"trigger":major["trigger"],"reason":major["reason"],"reason_short":major.get("reason_short",""),"step":major["step"],"entry_type":major["entry_type"],"alchemist":major["alchemist"],"next_zones":major.get("next_zones",[]),"counter":major.get("counter",{})},
+        "minor":{"signal":minor["signal"],"entry":minor["entry"],"sl":minor["sl"],"tp1":minor["tp1"],"tp2":minor["tp2"],"tp3":minor["tp3"],"conf":minor["conf"],"trigger":minor["trigger"],"reason":minor["reason"],"reason_short":minor.get("reason_short",""),"step":minor["step"],"entry_type":minor["entry_type"],"alchemist":minor["alchemist"],"next_zones":minor.get("next_zones",[]),"counter":minor.get("counter",{})},
         "active_mode":main_type,"alchemist_conf":main.get("alchemist_conf",0),
     }
