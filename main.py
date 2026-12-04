@@ -1,4 +1,4 @@
-# Tull SI - main.py V12.6 - MAJOR + MINOR + Spot Price Source shown
+# Tull SI - main.py V12.7 - REAL SPOT PRICE
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +10,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Tull SI V12.6 MAJOR+MINOR SPOT-FIX"}
+    return {"status": "ok", "app": "Tull SI V12.7 REAL SPOT"}
 
 @app.get("/api/analyze")
 def api_analyze(pair: str = "XAUUSD"):
@@ -34,32 +34,32 @@ def api_backtest(pair: str = "XAUUSD"):
 
 @app.get("/api/news")
 def api_news():
-    return {"news": [{"time": "2026-12-04 13:30 UTC", "event": "NFP / Jobs", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD"}, {"time": "2026-12-04 15:00 UTC", "event": "ISM Services", "impact": "MEDIUM", "pairs": "XAUUSD"}, {"time": "2026-12-10 13:30 UTC", "event": "CPI Inflation", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD"}], "rule": "No trade 30 mins before / after HIGH news - MAJOR and MINOR both blocked"}
+    return {"news": [{"time": "2026-12-04 13:30 UTC", "event": "NFP / Jobs", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD"}, {"time": "2026-12-04 15:00 UTC", "event": "ISM Services", "impact": "MEDIUM", "pairs": "XAUUSD"}, {"time": "2026-12-10 13:30 UTC", "event": "CPI Inflation", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD"}], "rule": "No trade 30 mins before / after HIGH news"}
 
 @app.get("/api/ask")
 def api_ask(q: str = Query("")):
     ql = q.lower()
-    if "price" in ql or "different" in ql or "【entity-tradingview¦canonical_name=TradingView】" in ql:
-        d = brain.analyze("XAUUSD")
-        return {"answer": f"Price now {d.get('price')} - Source: {d.get('price_source')}. V12.6 uses OANDA Spot first, 【entity-Yahoo¦canonical_name=Yahoo】 Spot XAUUSD=X second, Futures NEVER as main. If chart and top price differ by more than $2, check price_source - it will tell you why."}
-    if "backtest" in ql or "win rate" in ql:
+    if "price" in ql:
+        d = brain.analyze("XAUUSD"); b = brain.analyze("BTCUSD")
+        return {"answer": f"GOLD {d.get('price')} ({d.get('price_source')}) | BTC {b.get('price')} ({b.get('price_source')}). V12.7 uses GoldPrice.org + 【entity-Binance¦canonical_name=Binance】, NOT 【entity-Yahoo¦canonical_name=Yahoo】. Should match chart within $2."}
+    if "backtest" in ql:
         bt = brain.backtest_best("XAUUSD", lookback=100)
-        return {"answer": f"Backtest V12.6 MAJOR M5 - GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 12 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
+        return {"answer": f"Backtest V12.7 MAJOR M5 GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 12 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
     if "sma" in ql:
-        return {"answer": "SMA 20/50: MAJOR = HARD BLOCK, MINOR = WARNING ONLY, still trades but conf -12% and says Small Size."}
-    if "minor" in ql or "scalp" in ql:
+        return {"answer": "SMA 20/50: MAJOR = HARD BLOCK, MINOR = WARNING ONLY, still trades but conf -12%."}
+    if "minor" in ql:
         d = brain.analyze("XAUUSD"); m = d.get("minor", {})
-        return {"answer": f"MINOR SCALP H4>H1>M15>M5>M1: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
+        return {"answer": f"MINOR SCALP: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
     if "major" in ql:
         d = brain.analyze("XAUUSD"); m = d.get("major", {})
-        return {"answer": f"MAJOR D>H4>H1>M15>M5: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
+        return {"answer": f"MAJOR: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
     if "gold" in ql or "xau" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}. Reason: {d.get('reason')}"}
-    if "btc" in ql or "bitcoin" in ql:
+        return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
+    if "btc" in ql:
         d = brain.analyze("BTCUSD")
-        return {"answer": f"BTC Price {d.get('price')} ({d.get('price_source')}) - Active {d.get('active_mode')} - Signal {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
-    return {"answer": "Ask me: GOLD? BTC? MAJOR? MINOR? SMA? Price? Backtest? V12.6 uses Spot price, not Futures."}
+        return {"answer": f"BTC Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
+    return {"answer": "Ask me: GOLD? BTC? PRICE? MAJOR? MINOR? SMA? Backtest? V12.7 uses Real Spot - GoldPrice + Binance."}
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -69,7 +69,7 @@ def home():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tull SI - BEST + ICT V12.6</title>
+<title>Tull SI - BEST + ICT V12.7</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#0b0e14;color:#e8ecf1}
 .top{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
@@ -97,7 +97,7 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 </style>
 </head>
 <body>
-<div class="top"><b>Tull SI <span>BEST + ICT V12.6</span></b><div class="pill" id="clock">Kampala --:--</div></div>
+<div class="top"><b>Tull SI <span>BEST + ICT V12.7</span></b><div class="pill" id="clock">Kampala --:--</div></div>
 <div class="wrap">
 <div class="tabs">
 <div class="tab active" id="tabXAU" onclick="setPair('XAUUSD')">🥇 GOLD<br><small>XAUUSD</small></div>
@@ -117,16 +117,16 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 <div class="box" style="margin-top:10px"><b>ORDERFLOW / TAP / ENGULFING</b><div id="orderflow" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
 <div class="card"><b>📈 TradingView Chart - <span id="chartPair">OANDA:XAUUSD</span></b>
 <div style="height:420px;margin-top:10px"><iframe id="tvChart" src="https://s.tradingview.com/widgetembed/?frameElementId=tradingview&symbol=OANDA%3AXAUUSD&interval=5&hidesidetoolbar=1&symboledit=1&saveimage=1&toolbarbg=f1f3f6&studies=[]&theme=dark&style=1&timezone=Africa%2FNairobi&withdateranges=1&hidevolume=0&allow_symbol_change=1" style="width:100%;height:100%;border:0;border-radius:12px"></iframe></div>
-<div class="mut" style="margin-top:6px">Top price now uses Spot (OANDA / XAUUSD=X) - should match chart within $2. If it says Futures, tell me.</div></div>
-<div class="card"><b>🧪 BACKTEST V12.6 - MAJOR M5</b>
+<div class="mut" style="margin-top:6px">Top price = Real Spot - GOLD from GoldPrice.org, BTC from Binance - should match chart.</div></div>
+<div class="card"><b>🧪 BACKTEST V12.7</b>
 <div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div>
-<div id="backtest" class="mut">Click Run Backtest to see win-rate.</div></div>
+<div id="backtest" class="mut">Click Run Backtest.</div></div>
 <div class="card"><b>📰 NewsIQ</b><div id="news" class="mut" style="margin-top:8px">Loading news...</div></div>
 <div class="card"><b>🤖 Ask Tull SI</b>
-<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: PRICE? MAJOR? MINOR? SMA?"><button class="btn2" onclick="ask()">Ask</button></div>
+<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: PRICE?"><button class="btn2" onclick="ask()">Ask</button></div>
 <div id="askAns" class="mut" style="margin-top:10px">Try: "PRICE?"</div></div>
 <button class="btn" onclick="refresh()">🔄 REFRESH SIGNAL</button>
-<div class="mut" style="text-align:center;margin-top:10px">Tull SI BEST + ICT V12.6 • Price = Spot, not Futures • BEST kept + ICT added • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
+<div class="mut" style="text-align:center;margin-top:10px">Tull SI BEST + ICT V12.7 • Price = Real Spot (GoldPrice + Binance) • Not Yahoo • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
 </div>
 <script>
 let pair='XAUUSD';
@@ -161,7 +161,7 @@ async function refresh(){
     document.getElementById('orderflow').innerText=d.orderflow||'--';
   }catch(e){document.getElementById('reason').innerText='Error loading: '+e}
 }
-async function loadBacktest(){document.getElementById('backtest').innerText='Running backtest...';const r=await fetch('/api/backtest?pair='+pair);const d=await r.json();document.getElementById('backtest').innerHTML='<b>'+d.pair+' - '+d.total_trades+' trades • '+d.wins+' wins • '+d.losses+' losses • Win Rate '+d.win_rate+'%</b><br>'+d.note+'<br><br>'+(d.trades||[]).map(t=>t.time+' - '+t.dir+' @ '+t.entry+' = '+t.result+' ('+t.zone+')').join('<br>');}
+async function loadBacktest(){document.getElementById('backtest').innerText='Running...';const r=await fetch('/api/backtest?pair='+pair);const d=await r.json();document.getElementById('backtest').innerHTML='<b>'+d.pair+' - '+d.total_trades+' trades • '+d.wins+' wins • '+d.losses+' losses • Win Rate '+d.win_rate+'%</b><br>'+d.note+'<br><br>'+(d.trades||[]).map(t=>t.time+' - '+t.dir+' @ '+t.entry+' = '+t.result+' ('+t.zone+')').join('<br>');}
 async function ask(){const q=document.getElementById('q').value;if(!q) return;document.getElementById('askAns').innerText='Thinking...';const r=await fetch('/api/ask?q='+encodeURIComponent(q));const d=await r.json();document.getElementById('askAns').innerText=d.answer;}
 async function loadNews(){try{const r=await fetch('/api/news');const d=await r.json();document.getElementById('news').innerHTML=d.news.map(n=>'<div class="kv"><span>'+n.time+' - '+n.event+'</span><b>'+n.impact+'</b></div>').join('')+'<div style="margin-top:8px">'+d.rule+'</div>'}catch(e){}}
 function tick(){const n=new Date(new Date().toLocaleString('en-US',{timeZone:'Africa/Kampala'}));document.getElementById('clock').innerText='Kampala '+String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');}
