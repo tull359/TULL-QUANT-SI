@@ -1,8 +1,6 @@
-# Tull SI - brain.py V13.12 - FULL FILE - PASTE ALL - WAIT REPLACED WITH PULLBACK BUY/SELL
-# NEW: No more WAIT when there is a zone. WAIT only if NO zone / NO data.
-# If H1 Bullish and price above Buy Zone -> PULLBACK BUY (price pulling back down to buy)
-# If H1 Bearish and price below Sell Zone -> PULLBACK SELL (price pulling back up to sell)
-# Counter: If price heading to Sell Zone -> PULLBACK SELL (counter). If heading to Buy Zone -> PULLBACK BUY (counter)
+# Tull SI - brain.py V13.13 - FULL FILE - PASTE ALL - MAJOR = TREND, COUNTER = PULLBACK ONLY
+# MAJOR TREND: Price AT zone + BOS = SNIPER BUY/SELL - ENTER NOW. Price HEADING TO zone = TREND BUY/SELL - WAITING FOR CONFIRMATION
+# COUNTER: Price HEADING TO opposite zone = PULLBACK SELL / PULLBACK BUY. Price AT opposite zone + rejection = COUNTER SELL / COUNTER BUY
 # KEPT: FIXED BOS (excludes last 3 candles), ALWAYS Entry/SL/TP (never null), SIGNAL LOCK 60 mins, TREND + COUNTER to liquidity, FVG / RBS / SBR / OCL / Support / Resistance / 3rd Tap / Strong OB, PAXG / BTCUSDT
 import requests
 from datetime import datetime, timedelta, timezone
@@ -303,18 +301,16 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
     if len(buy_z)>1: out.append({**buy_z[1], "label":"2nd BUY ZONE"})
     if len(sell_z)>1: out.append({**sell_z[1], "label":"2nd SELL ZONE"})
     return out
-# ============ V13.12 - COUNTER WAIT -> PULLBACK ============
+# ============ COUNTER ONLY = PULLBACK ============
 def build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t):
     cfg=CONFIG[pair]
     empty={"signal":"WAIT","conf":0,"reason":"No Counter Zone - No data","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No Counter Zone","step":"NO COUNTER ZONE","entry_type":"--","bias":"NEUTRAL","is_counter":False}
     if htf_dir==0 or not next_zones or not entry_candles: return empty
     if htf_dir==1:
-        # Trend BUY, Counter = PULLBACK SELL to liquidity
         sell_zones=[z for z in next_zones if z["dir"]==-1]; buy_zones=[z for z in next_zones if z["dir"]==1]
         if not sell_zones: return empty
         zone=sell_zones[0]; liq_zone=buy_zones[0] if buy_zones else None
         near_tol=6.0 if pair=="XAUUSD" else 150.0; dist=abs(price-zone["price"])
-        # ALWAYS give SL/TP for pullback, not null - so Counter box always has plan
         entry_pb=round(zone["price"],2); sl_pb=round(entry_pb+cfg["sl_minor"],2)
         tp2_pb=round(liq_zone["price"],2) if liq_zone else round(entry_pb-cfg["tp_minor"],2); tp1_pb=round(entry_pb - (entry_pb-tp2_pb)*0.5,2)
         if dist>near_tol:
@@ -377,7 +373,8 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     reason_short = " + ".join([p.split(" - ")[0] if " - " in p else p for p in reason_parts[:4]]) if reason_parts else "No Zone"
     alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {h1_bos_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | REASON: {reason_short}"
     counter=build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t)
-    def make_pullback(pending_dir):
+    # ============ V13.13 MAJOR = TREND, NOT PULLBACK ============
+    def make_trend_waiting(pending_dir):
         zones=[z for z in next_zones if z["dir"]==pending_dir]
         if zones:
             z=zones[0]; entry_p=round(z["price"],2); et=z["type"]; why=z.get("reason","")
@@ -385,13 +382,13 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
             entry_p=round(price,2); et="Market Price"; why="No zone - using price"
         if pending_dir==1:
             sl_p=round(entry_p-sl_buf,2); tp1_p=round(entry_p+tp_min,2); tp2_p=round(entry_p+tp_min*2,2); tp3_p=round(entry_p+tp_min*3,2)
-            sig_p="PULLBACK BUY"
-            rsn=f"⏳ PULLBACK BUY: Price {price:.2f} pulling back DOWN to Buy Entry {entry_p:.2f} ({et}) - {abs(price-entry_p):.2f} away - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait pullback to Entry, then BOS + Candle will confirm to SNIPER BUY. DO NOT MARKET BUY NOW - WAIT PULLBACK."
+            sig_p="TREND BUY"
+            rsn=f"⏳ TREND BUY - WAITING FOR CONFIRMATION: Price {price:.2f} heading to Buy Entry {entry_p:.2f} ({et}) - {abs(price-entry_p):.2f} away - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait price to reach Entry, then BOS + Candle will confirm to SNIPER BUY. DO NOT MARKET BUY NOW."
         else:
             sl_p=round(entry_p+sl_buf,2); tp1_p=round(entry_p-tp_min,2); tp2_p=round(entry_p-tp_min*2,2); tp3_p=round(entry_p-tp_min*3,2)
-            sig_p="PULLBACK SELL"
-            rsn=f"⏳ PULLBACK SELL: Price {price:.2f} pulling back UP to Sell Entry {entry_p:.2f} ({et}) - {abs(price-entry_p):.2f} away - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait pullback to Entry, then BOS + Candle will confirm to SNIPER SELL. DO NOT MARKET SELL NOW - WAIT PULLBACK."
-        return {"signal":sig_p,"conf":55,"reason":rsn,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry_p,"sl":sl_p,"tp1":tp1_p,"tp2":tp2_p,"tp3":tp3_p,"trigger":f"PULLBACK - Price heading to {et} {entry_p:.2f} + BOS + {candle_txt}","step":f"⏳ PULLBACK - Price pulling back to {entry_p:.2f} - {et} - WHY: {reason_short}","alchemist":alchemist_txt,"entry_type":et,"bias":"BULLISH" if pending_dir==1 else "BEARISH","alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
+            sig_p="TREND SELL"
+            rsn=f"⏳ TREND SELL - WAITING FOR CONFIRMATION: Price {price:.2f} heading to Sell Entry {entry_p:.2f} ({et}) - {abs(price-entry_p):.2f} away - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait price to reach Entry, then BOS + Candle will confirm to SNIPER SELL. DO NOT MARKET SELL NOW."
+        return {"signal":sig_p,"conf":55,"reason":rsn,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry_p,"sl":sl_p,"tp1":tp1_p,"tp2":tp2_p,"tp3":tp3_p,"trigger":f"TREND - Price heading to {et} {entry_p:.2f} + BOS + {candle_txt}","step":f"⏳ TREND - WAITING FOR CONFIRMATION - Price heading to {entry_p:.2f} - {et} - WHY: {reason_short}","alchemist":alchemist_txt,"entry_type":et,"bias":"BULLISH" if pending_dir==1 else "BEARISH","alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
     missing=[]
     if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label}")
     if zone is None and direction!=0: missing.append("No Zone yet")
@@ -418,7 +415,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         return {"signal":signal,"conf":conf,"reason":reason,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
     else:
         pending_dir = htf_dir if htf_dir!=0 else 1
-        return make_pullback(pending_dir)
+        return make_trend_waiting(pending_dir)
 def backtest_best(pair="XAUUSD", lookback=100):
     cfg=CONFIG.get(pair,CONFIG["XAUUSD"])
     candles=fetch_candles(pair,"5m",5)
@@ -448,7 +445,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.12 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.13 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
     price, price_source=get_spot_price(pair)
@@ -476,7 +473,7 @@ def analyze(pair="XAUUSD"):
     minor=build_signal(pair,"MINOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
     if "SNIPER" in major["signal"]: fresh_main=major; fresh_main_type="MAJOR"
     elif "SNIPER" in minor["signal"]: fresh_main=minor; fresh_main_type="MINOR SCALP"
-    else: fresh_main=major; fresh_main_type="MAJOR PULLBACK"
+    else: fresh_main=major; fresh_main_type="MAJOR TREND WAITING"
     next_zones = major.get("next_zones", []) or minor.get("next_zones", [])
     fresh_counter = major.get("counter", {})
     if "COUNTER" not in fresh_counter.get("signal","") and "PULLBACK" not in fresh_counter.get("signal","") and ("COUNTER" in minor.get("counter",{}).get("signal","") or "PULLBACK" in minor.get("counter",{}).get("signal","")):
@@ -507,7 +504,7 @@ def analyze(pair="XAUUSD"):
             ACTIVE_COUNTERS[pair]={**fresh_counter, "locked_at": now_ts}; is_counter_locked=True
     return {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.12 {main_type}" if "SNIPER" in main["signal"] or "PULLBACK" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.13 {main_type}" if "SNIPER" in main["signal"] or "TREND" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"reason_short":main.get("reason_short",""),"reason_parts":main.get("reason_parts",[]),
         "conf":main["conf"],"step":main["step"] + (f" | {lock_info}" if lock_info else ""),"alchemist":main["alchemist"],"news":news_t if in_news else "No News",
         "news_active":in_news,"min_entry":main["entry"],"max_entry":main["entry"],"entry_level":main["entry"],
