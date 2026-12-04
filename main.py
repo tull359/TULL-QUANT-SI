@@ -1,4 +1,4 @@
-# Tull SI - main.py V12.7 - REAL SPOT PRICE
+# Tull SI - main.py V12.8 FINAL - Alchemist Merged
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +10,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Tull SI V12.7 REAL SPOT"}
+    return {"status": "ok", "app": "Tull SI V12.8 Alchemist Merged"}
 
 @app.get("/api/analyze")
 def api_analyze(pair: str = "XAUUSD"):
@@ -39,12 +39,15 @@ def api_news():
 @app.get("/api/ask")
 def api_ask(q: str = Query("")):
     ql = q.lower()
+    if "alchemist" in ql or "sbr" in ql or "rbs" in ql or "3rd" in ql or "ocl" in ql:
+        d = brain.analyze("XAUUSD")
+        return {"answer": f"ALCHEMIST V12.8: Conf {d.get('alchemist_conf',0)}/5. SBR = Support becomes Resistance (SELL), RBS = Resistance becomes Support (BUY). 3rd Tap = trendline touches 2x, entry on 3rd. Strong OB = Engulfing + Sweep + Vol. OCL = High Volume candle close. Details: {d.get('ict','')}"}
     if "price" in ql:
         d = brain.analyze("XAUUSD"); b = brain.analyze("BTCUSD")
-        return {"answer": f"GOLD {d.get('price')} ({d.get('price_source')}) | BTC {b.get('price')} ({b.get('price_source')}). V12.7 uses GoldPrice.org + 【entity-Binance¦canonical_name=Binance】, NOT 【entity-Yahoo¦canonical_name=Yahoo】. Should match chart within $2."}
+        return {"answer": f"GOLD {d.get('price')} ({d.get('price_source')}) | BTC {b.get('price')} ({b.get('price_source')}). V12.8 uses GoldPrice + Binance, NOT Yahoo."}
     if "backtest" in ql:
         bt = brain.backtest_best("XAUUSD", lookback=100)
-        return {"answer": f"Backtest V12.7 MAJOR M5 GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 12 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
+        return {"answer": f"Backtest V12.8 MAJOR M5 GOLD: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 12 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
     if "sma" in ql:
         return {"answer": "SMA 20/50: MAJOR = HARD BLOCK, MINOR = WARNING ONLY, still trades but conf -12%."}
     if "minor" in ql:
@@ -55,11 +58,11 @@ def api_ask(q: str = Query("")):
         return {"answer": f"MAJOR: {m.get('signal')} Entry {m.get('entry')} SL {m.get('sl')} TP1 {m.get('tp1')}. {m.get('trigger')} - {m.get('reason')}"}
     if "gold" in ql or "xau" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
+        return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}% Alchemist Conf {d.get('alchemist_conf',0)}/5. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
     if "btc" in ql:
         d = brain.analyze("BTCUSD")
         return {"answer": f"BTC Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}%. MAJOR: {d.get('major',{}).get('signal')} @ {d.get('major',{}).get('entry')} | MINOR: {d.get('minor',{}).get('signal')} @ {d.get('minor',{}).get('entry')}."}
-    return {"answer": "Ask me: GOLD? BTC? PRICE? MAJOR? MINOR? SMA? Backtest? V12.7 uses Real Spot - GoldPrice + Binance."}
+    return {"answer": "Ask me: GOLD? BTC? PRICE? MAJOR? MINOR? ALCHEMIST? SMA? Backtest? V12.8 = V12.7 + Alchemist SBR/RBS + 3rd Tap + Strong OB."}
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -69,7 +72,7 @@ def home():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tull SI - BEST + ICT V12.7</title>
+<title>Tull SI - BEST + ICT + ALCHEMIST V12.8</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#0b0e14;color:#e8ecf1}
 .top{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
@@ -97,36 +100,36 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 </style>
 </head>
 <body>
-<div class="top"><b>Tull SI <span>BEST + ICT V12.7</span></b><div class="pill" id="clock">Kampala --:--</div></div>
+<div class="top"><b>Tull SI <span>BEST + ALCHEMIST V12.8</span></b><div class="pill" id="clock">Kampala --:--</div></div>
 <div class="wrap">
 <div class="tabs">
 <div class="tab active" id="tabXAU" onclick="setPair('XAUUSD')">🥇 GOLD<br><small>XAUUSD</small></div>
 <div class="tab" id="tabBTC" onclick="setPair('BTCUSD')">₿ BTC<br><small>BTCUSD</small></div>
 </div>
-<div class="card"><div style="display:flex;justify-content:space-between"><div><div class="mut" id="pairLabel">GOLD • XAUUSD</div><div class="big" id="price">--</div><div class="mut" id="priceSource">Source --</div><div class="mut" id="bias">Bias -- • Conf --%</div></div><div style="text-align:right"><div class="mut">ACTIVE MODE</div><div id="activeMode" style="font-weight:900">--</div><div class="mut" id="step">GET READY</div></div></div><div id="sigBox" class="sig wait">WAIT</div></div>
-<div class="card major"><div><span class="badge badge-major">🟢 MAJOR SIGNAL</span> <span class="mut">D &gt; H4 &gt; H1 &gt; M15 &gt; M5 • SMA = BLOCK • SL GOLD 4 / TP 12 • 1:3</span></div>
+<div class="card"><div style="display:flex;justify-content:space-between"><div><div class="mut" id="pairLabel">GOLD • XAUUSD</div><div class="big" id="price">--</div><div class="mut" id="priceSource">Source --</div><div class="mut" id="bias">Bias -- • Conf --%</div></div><div style="text-align:right"><div class="mut">ACTIVE MODE</div><div id="activeMode" style="font-weight:900">--</div><div class="mut" id="step">GET READY</div><div class="mut" id="alch">Alchemist Conf --/5</div></div></div><div id="sigBox" class="sig wait">WAIT</div></div>
+<div class="card major"><div><span class="badge badge-major">🟢 MAJOR SIGNAL</span> <span class="mut">D &gt; H4 &gt; H1 &gt; M15 &gt; M5 • SMA = BLOCK • SL 4 / TP 12 • + Alchemist</span></div>
 <div id="majorSig" class="sig wait" style="margin-top:10px">WAIT</div>
-<div class="grid"><div class="box"><b>ENTRY OB/FVG 50%</b><div id="majorEntry">--</div></div><div class="box"><b>STOP LOSS</b><div id="majorSL" style="color:#ff6b6b">--</div></div><div class="box"><b>TP1 / TP2 / TP3</b><div id="majorTP" style="color:#2fe07a">--</div></div></div>
+<div class="grid"><div class="box"><b>ENTRY OB/FVG/SBR 50%</b><div id="majorEntry">--</div></div><div class="box"><b>STOP LOSS</b><div id="majorSL" style="color:#ff6b6b">--</div></div><div class="box"><b>TP1 / TP2 / TP3</b><div id="majorTP" style="color:#2fe07a">--</div></div></div>
 <div style="margin-top:10px"><b>TRIGGER</b><div id="majorTrigger" class="mut">--</div></div><pre id="majorReason" style="margin-top:8px">--</pre></div>
-<div class="card minor"><div><span class="badge badge-minor">⚡ MINOR SCALP</span> <span class="mut">H4 &gt; H1 &gt; M15 &gt; M5 &gt; M1 • SMA = WARNING ONLY • SL GOLD 2 / TP 4 • 1:2</span></div>
+<div class="card minor"><div><span class="badge badge-minor">⚡ MINOR SCALP</span> <span class="mut">H4 &gt; H1 &gt; M15 &gt; M5 &gt; M1 • SMA = WARNING ONLY • SL 2 / TP 4 • + Alchemist</span></div>
 <div id="minorSig" class="sig wait" style="margin-top:10px">WAIT</div>
-<div class="grid"><div class="box"><b>ENTRY OB/FVG 50%</b><div id="minorEntry">--</div></div><div class="box"><b>STOP LOSS</b><div id="minorSL" style="color:#ff6b6b">--</div></div><div class="box"><b>TP1 / TP2 / TP3</b><div id="minorTP" style="color:#2fe07a">--</div></div></div>
+<div class="grid"><div class="box"><b>ENTRY OB/FVG/SBR 50%</b><div id="minorEntry">--</div></div><div class="box"><b>STOP LOSS</b><div id="minorSL" style="color:#ff6b6b">--</div></div><div class="box"><b>TP1 / TP2 / TP3</b><div id="minorTP" style="color:#2fe07a">--</div></div></div>
 <div style="margin-top:10px"><b>TRIGGER</b><div id="minorTrigger" class="mut">--</div></div><pre id="minorReason" style="margin-top:8px">--</pre></div>
-<div class="card"><b>📊 WHY? BEST + ICT Details</b><pre id="reason" style="margin-top:8px">Loading...</pre>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><div class="box"><b>ICT / MULTI-TF</b><div id="ict" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div><div class="box"><b>MSNR / ENTRY</b><div id="msnr" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
-<div class="box" style="margin-top:10px"><b>ORDERFLOW / TAP / ENGULFING</b><div id="orderflow" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
+<div class="card"><b>📊 WHY? BEST + ICT + ALCHEMIST</b><pre id="reason" style="margin-top:8px">Loading...</pre>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><div class="box"><b>ICT / ALCHEMIST</b><div id="ict" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div><div class="box"><b>MSNR / ENTRY</b><div id="msnr" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
+<div class="box" style="margin-top:10px"><b>ORDERFLOW / STRONG OB</b><div id="orderflow" style="font-size:13px;font-weight:400;line-height:1.4">--</div></div></div>
 <div class="card"><b>📈 TradingView Chart - <span id="chartPair">OANDA:XAUUSD</span></b>
 <div style="height:420px;margin-top:10px"><iframe id="tvChart" src="https://s.tradingview.com/widgetembed/?frameElementId=tradingview&symbol=OANDA%3AXAUUSD&interval=5&hidesidetoolbar=1&symboledit=1&saveimage=1&toolbarbg=f1f3f6&studies=[]&theme=dark&style=1&timezone=Africa%2FNairobi&withdateranges=1&hidevolume=0&allow_symbol_change=1" style="width:100%;height:100%;border:0;border-radius:12px"></iframe></div>
-<div class="mut" style="margin-top:6px">Top price = Real Spot - GOLD from GoldPrice.org, BTC from Binance - should match chart.</div></div>
-<div class="card"><b>🧪 BACKTEST V12.7</b>
+<div class="mut" style="margin-top:6px">Top price = Real Spot - GOLD GoldPrice.org, BTC Binance.</div></div>
+<div class="card"><b>🧪 BACKTEST V12.8 Alchemist</b>
 <div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div>
 <div id="backtest" class="mut">Click Run Backtest.</div></div>
 <div class="card"><b>📰 NewsIQ</b><div id="news" class="mut" style="margin-top:8px">Loading news...</div></div>
 <div class="card"><b>🤖 Ask Tull SI</b>
-<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: PRICE?"><button class="btn2" onclick="ask()">Ask</button></div>
-<div id="askAns" class="mut" style="margin-top:10px">Try: "PRICE?"</div></div>
+<div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: ALCHEMIST? PRICE?"><button class="btn2" onclick="ask()">Ask</button></div>
+<div id="askAns" class="mut" style="margin-top:10px">Try: "ALCHEMIST?"</div></div>
 <button class="btn" onclick="refresh()">🔄 REFRESH SIGNAL</button>
-<div class="mut" style="text-align:center;margin-top:10px">Tull SI BEST + ICT V12.7 • Price = Real Spot (GoldPrice + Binance) • Not Yahoo • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
+<div class="mut" style="text-align:center;margin-top:10px">Tull SI V12.8 • V12.7 LIVE + Alchemist SBR/RBS + 3rd Tap + Strong OB + OCL • SMA: MAJOR Block / MINOR Warning • Not financial advice</div>
 </div>
 <script>
 let pair='XAUUSD';
@@ -140,6 +143,7 @@ async function refresh(){
     document.getElementById('priceSource').innerText='Source: '+(d.price_source||'--');
     document.getElementById('bias').innerText='Bias '+(d.bias||'--')+' • Conf '+(d.conf||0)+'%';
     document.getElementById('activeMode').innerText=d.active_mode||'--';
+    document.getElementById('alch').innerText='Alchemist Conf '+(d.alchemist_conf ?? '--')+'/5';
     document.getElementById('step').innerText=d.step||'--';
     setSig(document.getElementById('sigBox'), d.signal);
     const maj=d.major||{}; const mino=d.minor||{};
