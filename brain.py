@@ -1,9 +1,8 @@
-# Tull SI - brain.py V13.0 ALCHEMIST ONLY - NO ICT
-# REMOVED FOR GOOD: Daily, H4, ChoCH, FVG, OB-ICT, Premium/Discount, SMA, ICT Sweep, TAP
-# KEPT ONLY: SBR/RBS + OCL + 3rd Tap Trendline + Strong OB + BOS + Hammer/Shooting/Doji + HTF BOS Bias
-# ENTRY: Zone touch + Candlestick trigger + BOS confirm
-# SL: Beyond zone, TP: 1:2 (Major) / 1:2 (Minor scalp tighter)
-# PRICE: GOLD GoldPrice.org, BTC 【entity-Binance¦canonical_name=Binance】 - NO 【entity-Yahoo¦canonical_name=Yahoo】 for price
+# Tull SI - brain.py V13.5 FINAL - ALCHEMIST ONLY - NO ICT
+# REMOVED: Daily, H4, ChoCH, FVG, Premium/Discount, SMA, ICT Sweep, Off-Session Block, News Block
+# KEPT: SBR/RBS + OCL + 3rd Tap + Strong OB + BOS + Hammer/Shooting/Doji + HTF BOS Bias
+# NEWS: Signal 30 mins BEFORE news only + News Power +10% Conf
+# PRICE: GoldPrice.org, 【entity-Binance¦canonical_name=Binance】, 【entity-TradingView¦canonical_name=TradingView】 - NO 【entity-Yahoo¦canonical_name=Yahoo】 for price
 import urllib.request
 import json
 import yfinance as yf
@@ -19,7 +18,14 @@ CONFIG = {
 }
 LONDON_START = (10, 0); LONDON_END = (13, 0)
 NY_START = (15, 30); NY_END = (18, 0)
-NEWS_TIMES = ["2026-12-04T13:30:00Z", "2026-12-04T15:00:00Z", "2026-12-10T13:30:00Z"]
+NEWS_TIMES = [
+    ("2026-12-04T13:30:00Z", "NFP / Jobs", "VOLATILE - Expect Big Move"),
+    ("2026-12-04T15:00:00Z", "ISM Services", "VOLATILE - Expect Move"),
+    ("2026-12-10T13:30:00Z", "CPI Inflation", "VOLATILE - Expect Big Move"),
+    ("2026-12-11T13:30:00Z", "PPI Inflation", "VOLATILE - Expect Move"),
+    ("2026-12-16T13:30:00Z", "Retail Sales", "VOLATILE - Expect Move"),
+    ("2026-12-17T19:00:00Z", "FOMC / Fed Rate", "VOLATILE - Expect Big Move"),
+]
 TICKER_LIST = {"XAUUSD": ["XAUUSD=X", "GC=F", "GOLD"], "BTCUSD": ["BTC-USD", "BTCUSD=X"]}
 _cache_tv = {}
 
@@ -54,8 +60,8 @@ def get_btc_spot():
     try:
         r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6)
         d = r.json(); price = float(d.get("price", 0))
-        if price > 1000: return price, "【entity-Binance¦canonical_name=Binance】 BTCUSDT Spot ✅"
-    except Exception as e: print(f"【entity-Binance¦canonical_name=Binance】 fail: {e}")
+        if price > 1000: return price, "Binance BTCUSDT Spot ✅"
+    except Exception as e: print(f"Binance fail: {e}")
     try:
         r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=6)
         d = r.json(); price = float(d["data"]["amount"])
@@ -84,19 +90,26 @@ def get_spot_price(pair="XAUUSD"):
     return 0, "No Price - Check Chart"
 
 def _now_kampala(): return datetime.now(timezone.utc) + timedelta(hours=3)
+
 def _in_session():
+    # V13.5 - OFF-SESSION REMOVED - Trade anytime
     now = _now_kampala(); mins = now.hour*60 + now.minute
     london = LONDON_START[0]*60+LONDON_START[1]; london_e = LONDON_END[0]*60+LONDON_END[1]
     ny = NY_START[0]*60+NY_START[1]; ny_e = NY_END[0]*60+NY_END[1]
     if london <= mins <= london_e: return True, "London"
     if ny <= mins <= ny_e: return True, "New York"
-    return False, "Off-Session"
+    return True, "Anytime - Off-Session Removed"
+
 def _in_news():
+    # V13.5 - NEWS SIGNAL = 30 MINUTES BEFORE NEWS ONLY
     now = datetime.now(timezone.utc)
-    for t in NEWS_TIMES:
+    for t, name, bias in NEWS_TIMES:
         dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
-        if abs((now-dt).total_seconds())/60 <= 30: return True, t
-    return False, None
+        diff = (dt - now).total_seconds() / 60
+        if 0 <= diff <= 30:
+            mins_left = int(diff)
+            return True, f"📰 NEWS IN {mins_left} MINS: {name} - {bias} - ENTER EARLY", bias
+    return False, None, "No News"
 
 def fetch_from_yahoo_chart(ticker, interval="15m", range_days="5d"):
     try:
@@ -173,7 +186,6 @@ def detect_ocl(candles):
     return None
 
 def detect_bos(candles):
-    # Alchemist BOS: break of last swing high/low
     if len(candles)<10: return 0,None,"No BOS"
     highs,lows=find_swings(candles,2)
     if not highs or not lows: return 0,None,"No BOS"
@@ -184,11 +196,9 @@ def detect_bos(candles):
     return 0,None,"No BOS"
 
 def detect_htf_bias(candles):
-    # HTF Bias via BOS on H1 - Alchemist, NOT ICT Daily/H4
     bos_dir,_,bos_txt=detect_bos(candles)
     if bos_dir==1: return 1,f"HTF BOS Bullish - {bos_txt}"
     if bos_dir==-1: return -1,f"HTF BOS Bearish - {bos_txt}"
-    # Fallback: last 10 candles trend
     if len(candles)>=10:
         if candles[-1]["close"]>candles[-10]["close"]: return 1,"HTF Bias Bullish - Higher close"
         if candles[-1]["close"]<candles[-10]["close"]: return -1,"HTF Bias Bearish - Lower close"
@@ -208,25 +218,20 @@ def detect_third_tap(candles, direction):
     return False,"No 3rd Tap"
 
 def detect_candle_trigger(candles):
-    # Hammer, Shooting Star, Doji, Engulfing - Alchemist triggers
     if len(candles)<2: return 0,"No Candle"
     prev=candles[-2]; curr=candles[-1]
     body=abs(curr["close"]-curr["open"]); rng=curr["high"]-curr["low"]
     if rng==0: return 0,"No Candle"
     lower_wick=min(curr["open"],curr["close"])-curr["low"]
     upper_wick=curr["high"]-max(curr["open"],curr["close"])
-    # Engulfing
     if prev["close"]<prev["open"] and curr["close"]>curr["open"] and curr["open"]<=prev["close"] and curr["close"]>=prev["open"]:
         return 1,"Bullish Engulfing ✅"
     if prev["close"]>prev["open"] and curr["close"]<curr["open"] and curr["open"]>=prev["close"] and curr["close"]<=prev["open"]:
         return -1,"Bearish Engulfing ✅"
-    # Hammer
     if lower_wick>rng*0.6 and body<rng*0.3:
         return 1,"Hammer ✅ - Bullish Reversal"
-    # Shooting Star
     if upper_wick>rng*0.6 and body<rng*0.3:
         return -1,"Shooting Star ✅ - Bearish Reversal"
-    # Doji
     if body<rng*0.1:
         return 0,"Doji - Indecision, Wait"
     return 0,"No Trigger Candle"
@@ -250,11 +255,9 @@ def detect_strong_ob(candles, direction):
     return False,"Weak OB - No Sweep"
 
 def pick_zone(candles, direction):
-    # Alchemist zones: SBR/RBS first, then Strong OB, then OCL
     sbr=detect_sbr_rbs(candles)
     if sbr and sbr["dir"]==direction:
         return {"dir":direction,"mid":sbr["price"],"top":sbr["price"]+1,"bottom":sbr["price"]-1,"age":sbr["age"],"type":sbr["kind"]}, sbr["txt"]
-    # Strong OB zone = last engulfing candle
     strong_ok,_=detect_strong_ob(candles,direction)
     if strong_ok:
         c=candles[-1]
@@ -264,7 +267,7 @@ def pick_zone(candles, direction):
         return {"dir":direction,"mid":ocl["price"],"top":ocl["price"]+1,"bottom":ocl["price"]-1,"age":0,"type":"OCL"}, ocl["txt"]
     return None,"No Alchemist Zone"
 
-def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, news_t):
+def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, news_t, news_bias):
     cfg=CONFIG[pair]
     if mode=="MAJOR":
         sl_buf=cfg["sl_major"]; tp_min=cfg["tp_major"]; max_dist=MAX_ENTRY_DISTANCE.get(pair,8.0)
@@ -276,10 +279,8 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         entry_candles=fetch_candles(pair,"1m",5)
         htf_candles=fetch_candles(pair,"15m",5)
         label="MINOR M1 SCALP"
-
     if not entry_candles:
         return {"signal":"WAIT","conf":0,"reason":"No data","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No data","entry_type":"--","bias":"NEUTRAL"}
-
     htf_dir,htf_txt=detect_htf_bias(htf_candles) if htf_candles else (0,"HTF: No data")
     bos_dir,bos_level,bos_txt=detect_bos(entry_candles)
     candle_dir,candle_txt=detect_candle_trigger(entry_candles)
@@ -291,18 +292,14 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     if ocl and abs(price-ocl["price"])/max(ocl["price"],1)<0.002: ocl_near=True
     third_tap_ok,third_tap_txt=detect_third_tap(entry_candles,bos_dir) if bos_dir!=0 else (False,"No Trendline")
     strong_ob_ok,strong_ob_txt=detect_strong_ob(entry_candles,bos_dir) if bos_dir!=0 else (False,"No Strong OB")
-
-    # Direction = BOS + HTF + Candle must agree, else WAIT for next BOS
     direction=0
     if bos_dir!=0 and candle_dir==bos_dir:
         direction=bos_dir
     elif bos_dir!=0 and candle_dir==0:
-        direction=bos_dir  # BOS alone is enough, candle is bonus
-
+        direction=bos_dir
     zone,zone_txt=pick_zone(entry_candles,direction) if direction!=0 else (None,"No Zone")
     entry_val=zone["mid"] if zone else None
     entry_type=zone["type"] if zone else "--"
-
     confluence=0
     if zone: confluence+=1
     if sbr and sbr["dir"]==direction: confluence+=1
@@ -311,22 +308,15 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     if strong_ob_ok: confluence+=1
     if htf_dir==direction: confluence+=1
     if candle_dir==direction: confluence+=1
-
     bias="BULLISH" if direction==1 else ("BEARISH" if direction==-1 else "NEUTRAL")
     if htf_dir==1 and direction==0: bias="BULLISH"
     if htf_dir==-1 and direction==0: bias="BEARISH"
-
     alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7"
-
-    # HARD BLOCKS ONLY: News, Off-Session, No BOS, Price far
     missing=[]
-    if in_news: missing.append(f"NEWS - {news_t} - WAIT 30 mins")
-    if not in_sess: missing.append(f"OFF-SESSION - {sess_name}")
     if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label}")
     if zone is None and direction!=0: missing.append("No SBR/RBS / Strong OB / OCL Zone yet")
     if entry_val is not None and abs(price-entry_val)>sl_buf*0.6:
         missing.append(f"Price {price:.2f} far from {entry_type} {entry_val:.2f} - Wait pullback")
-
     signal="WAIT"; trigger="Waiting BOS"; reason="Waiting"; conf=40; step="GET READY"
     entry=sl=tp1=tp2=tp3=None
     if direction!=0 and not missing and zone is not None:
@@ -346,19 +336,23 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         if third_tap_ok: conf=min(98,conf+3)
         if strong_ob_ok: conf=min(98,conf+3)
         if candle_dir==direction: conf=min(98,conf+2)
-        step=f"ENTER NOW - {entry_type} - Alchemist Conf {confluence}/7" + (" + 3rd Tap ✅" if third_tap_ok else "") + (" + Strong OB ✅" if strong_ob_ok else "")
+        if in_news:
+            conf=min(99,conf+10)
+            trigger += f" | 📰 NEWS POWER +10% - {news_t}"
+            reason += f" | 📰 NEWS POWER MODE +10% - {news_t} - Big Move Expected"
+        step=f"ENTER NOW - {entry_type} - Alchemist Conf {confluence}/7" + (" + 3rd Tap ✅" if third_tap_ok else "") + (" + Strong OB ✅" if strong_ob_ok else "") + (" | 📰 NEWS POWER" if in_news else "")
     elif direction!=0:
         reason=f"{label} waiting: "+" | ".join(missing)+f" | {alchemist_txt}"
+        if in_news: reason += f" | 📰 NEWS IN 30 MINS: {news_t} - Get Ready"
         conf=60; step=f"WATCH - WAIT FOR {entry_type} - Alchemist Conf {confluence}/7"
     else:
         reason=f"{label} waiting: "+" | ".join(missing)+f" | {alchemist_txt}"
+        if in_news: reason += f" | 📰 NEWS IN 30 MINS: {news_t} - Get Ready"
         conf=40; step="GET READY"
-
     if entry is not None and "SNIPER" in signal:
         dist=abs(price-entry)
         if dist>max_dist:
             signal="WAIT"; trigger="SIGNAL EXPIRED - DO NOT CHASE"; reason=f"Entry {entry:.2f} but price {price:.2f} ({price_source}) moved {dist:.2f} (max {max_dist:.2f}). WAIT next BOS."; conf=30; step="WAIT - EXPIRED"; entry=sl=tp1=tp2=tp3=None
-
     return {"signal":signal,"conf":conf,"reason":reason,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt}
 
 def backtest_best(pair="XAUUSD", lookback=100):
@@ -390,7 +384,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST ONLY V13.0 - SBR/RBS + BOS + Candle - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST ONLY V13.5 - SBR/RBS + BOS + Candle - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
@@ -400,16 +394,18 @@ def analyze(pair="XAUUSD"):
         price=m5[-1]["close"] if m5 else 0
         price_source="Fallback M5 - Check Chart"
     in_sess,sess_name=_in_session()
-    in_news,news_t=_in_news()
-    major=build_signal(pair,"MAJOR",price,price_source,in_sess,sess_name,in_news,news_t)
-    minor=build_signal(pair,"MINOR",price,price_source,in_sess,sess_name,in_news,news_t)
+    in_news,news_t,news_bias=_in_news()
+    major=build_signal(pair,"MAJOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
+    minor=build_signal(pair,"MINOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
+    # V13.5 SINGLE BOX: Best signal wins - MAJOR first, else MINOR, else MAJOR WAIT
     main=major if "SNIPER" in major["signal"] else (minor if "SNIPER" in minor["signal"] else major)
     main_type="MAJOR" if main is major else ("MINOR SCALP" if main is minor else "WAIT")
     return {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.0 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.5 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"conf":main["conf"],"step":main["step"],
-        "alchemist":main["alchemist"],
+        "alchemist":main["alchemist"],"news":news_t if in_news else "No News - 30 min before next news",
+        "news_active":in_news,
         "min_entry":main["entry"],"max_entry":main["entry"],"entry_level":main["entry"],
         "sl":main["sl"],"tp1":main["tp1"],"tp2":main["tp2"],"tp3":main["tp3"],
         "m30_signal":main["signal"],"m30_entry":main["entry"],"m30_sl":main["sl"],"m30_tp1":main["tp1"],"m30_tp2":main["tp2"],"m30_tp3":main["tp3"],
