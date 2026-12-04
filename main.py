@@ -1,16 +1,34 @@
-# Tull SI - main.py V13.5 SINGLE BOX + LONG-PRESS MENU
+# Tull SI - main.py V13.6.2 - YOUR REAL LOGO FROM static/ + NO HOLD TEXT + 【entity-TRADINGVIEW¦canonical_name=TradingView】
+# Logo is already in 【entity-GitHub¦canonical_name=GitHub】: static/856c0fad-11e6-dd5c-c99b-034800609391.webp
 from fastapi import FastAPI, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-import brain
+from fastapi.staticfiles import StaticFiles
+import brain, os
 from trigger_tables import PAIRS
 
 app = FastAPI(title="Tull SI")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+# Serve static folder - so /static/xxx.webp works on Render / 【entity-GitHub¦canonical_name=GitHub】
+if os.path.isdir("static"):
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+
+LOGO_FILE = "static/856c0fad-11e6-dd5c-c99b-034800609391.webp"
+LOGO_URL = "/static/856c0fad-11e6-dd5c-c99b-034800609391.webp"
+
+@app.get("/logo.png")
+def logo():
+    # Old route kept for backup - now points to your real static logo
+    if os.path.exists(LOGO_FILE):
+        return FileResponse(LOGO_FILE, media_type="image/webp")
+    if os.path.exists("logo.png"):
+        return FileResponse("logo.png", media_type="image/png")
+    return {"error": "Logo not found in static/"}
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Tull SI V13.5 Single Box + Long-Press"}
+    return {"status": "ok", "app": "Tull SI V13.6.2 Single Box + 【entity-TradingView¦canonical_name=TradingView】 + Real Logo from static/", "logo_exists": os.path.exists(LOGO_FILE), "logo": LOGO_URL}
 
 @app.get("/api/price")
 def api_price(pair: str = "XAUUSD"):
@@ -48,30 +66,30 @@ def api_news():
         {"time": "2026-12-11 13:30 UTC (16:30 Kampala)", "event": "PPI Inflation", "impact": "MEDIUM", "pairs": "XAUUSD", "signal": "30 mins before = 16:00 Kampala"},
         {"time": "2026-12-16 13:30 UTC (16:30 Kampala)", "event": "Retail Sales", "impact": "MEDIUM", "pairs": "XAUUSD", "signal": "30 mins before = 16:00 Kampala"},
         {"time": "2026-12-17 19:00 UTC (22:00 Kampala)", "event": "FOMC / Fed Rate", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD", "signal": "30 mins before = 21:30 Kampala - NEWS POWER +10%"},
-    ], "rule": "V13.5: News Signal = 30 mins BEFORE news only. News Power +10% Conf. No Off-Session block. Single Box + Long-Press."}
+    ], "rule": "V13.6.2: News Signal = 30 mins BEFORE news only. News Power +10% Conf. No Off-Session block. Single Box + Long-Press + TradingView Analysis + Real Logo from static/."}
 
 @app.get("/api/ask")
 def api_ask(q: str = Query("")):
     ql = q.lower()
     if "alchemist" in ql or "sbr" in ql or "rbs" in ql or "3rd" in ql or "ocl" in ql or "bos" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"ALCHEMIST V13.5 NO ICT: Conf {d.get('alchemist_conf',0)}/7. SBR = Support becomes Resistance, RBS = Resistance becomes Support. BOS = Break of Structure. 3rd Tap = trendline touches 2x, entry on 3rd. Strong OB = Engulf + Sweep + Vol. OCL = High Vol candle close. Details: {d.get('alchemist','')}"}
+        return {"answer": f"ALCHEMIST V13.6.2 NO ICT - TradingView Analysis: Conf {d.get('alchemist_conf',0)}/7. SBR/RBS + BOS + 3rd Tap + Strong OB + OCL. Details: {d.get('alchemist','')}"}
     if "news" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"NEWS V13.5: {d.get('news','No News')}. Rule: Signal 30 mins BEFORE news only. News Power +10% Conf when active. Off-Session REMOVED - trade anytime."}
+        return {"answer": f"NEWS V13.6.2: {d.get('news','No News')}. Rule: Signal 30 mins BEFORE news only. News Power +10% Conf. Trade anytime."}
     if "price" in ql:
         d = brain.analyze("XAUUSD"); b = brain.analyze("BTCUSD")
-        return {"answer": f"GOLD {d.get('price')} ({d.get('price_source')}) | BTC {b.get('price')} ({b.get('price_source')}). V13.5 uses GoldPrice + Binance, NOT Yahoo."}
+        return {"answer": f"GOLD {d.get('price')} ({d.get('price_source')}) | BTC {b.get('price')} ({b.get('price_source')}). V13.6.2 Price + Analysis BOTH from TradingView source."}
     if "backtest" in ql:
         bt = brain.backtest_best("XAUUSD", lookback=100)
-        return {"answer": f"Backtest V13.5 Alchemist: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 8 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
+        return {"answer": f"Backtest V13.6.2 TradingView Alchemist: {bt['total_trades']} trades, {bt['wins']} wins, Win Rate {bt['win_rate']}%. TP 8 / SL 4 MAJOR, TP 4 / SL 2 MINOR."}
     if "gold" in ql or "xau" in ql:
         d = brain.analyze("XAUUSD")
         return {"answer": f"GOLD Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}% Alchemist Conf {d.get('alchemist_conf',0)}/7. News: {d.get('news')}. Entry {d.get('min_entry')} SL {d.get('sl')} TP1 {d.get('tp1')} TP2 {d.get('tp2')}."}
     if "btc" in ql:
         d = brain.analyze("BTCUSD")
         return {"answer": f"BTC Price {d.get('price')} ({d.get('price_source')}) - {d.get('signal')} Conf {d.get('conf')}%. News: {d.get('news')}. Entry {d.get('min_entry')} SL {d.get('sl')} TP1 {d.get('tp1')} TP2 {d.get('tp2')}."}
-    return {"answer": "Ask me: GOLD? BTC? PRICE? ALCHEMIST? NEWS? Backtest? V13.5 = Alchemist ONLY, NO ICT, Single Box, Long-Press, News 30 mins before +10%."}
+    return {"answer": "Ask me: GOLD? BTC? PRICE? ALCHEMIST? NEWS? Backtest? V13.6.2 = Alchemist ONLY, NO ICT, Single Box, Long-Press, TradingView Analysis, News 30 mins before +10%."}
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -81,11 +99,14 @@ def home():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tull SI - ALCHEMIST V13.5</title>
+<title>Tull SI - ALCHEMIST V13.6.2</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#0b0e14;color:#e8ecf1;-webkit-user-select:none;user-select:none}
-.top{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
-.top b{font-size:20px} .top b span{color:#f5c518}
+.top{padding:12px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
+.top-left{display:flex;align-items:center;gap:10px}
+.logo-img{width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #f5c518;flex-shrink:0}
+.logo-fallback{width:46px;height:46px;border-radius:50%;background:#f5c518;color:#111;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;flex-shrink:0}
+.top b{font-size:18px} .top b span{color:#f5c518} .sub{font-size:11px;color:#9aa7bd}
 .pill{font-size:12px;background:#1a2233;border:1px solid #2a3550;padding:6px 10px;border-radius:999px}
 .wrap{max-width:700px;margin:0 auto;padding:14px}
 .tabs{display:flex;gap:8px;margin:8px 0 14px} .tab{flex:1;text-align:center;padding:12px;border-radius:12px;background:#161c2a;border:1px solid #2a3550;cursor:pointer;font-weight:700}
@@ -104,15 +125,12 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 .live-dot{width:12px;height:12px;background:#2fe07a;border-radius:50%;display:inline-block;animation:blink 1s infinite;box-shadow:0 0 10px #2fe07a}
 @keyframes blink{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.7)}}
 .price-up{color:#2fe07a !important} .price-down{color:#ff6b6b !important}
-/* SINGLE SIGNAL BOX - YOUR SKETCH */
 .signal-box{background:#161c2a;border:2px solid #2a3550;border-radius:20px;padding:0;overflow:hidden;touch-action:none}
 .signal-box.buy-border{border-color:#2fe07a} .signal-box.sell-border{border-color:#ff6b6b}
 .signal-header{padding:16px 16px 0;display:flex;justify-content:space-between;align-items:center}
 .signal-row{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #222a3a;font-size:17px}
 .signal-row:last-child{border-bottom:none}
 .signal-row span{color:#9aa7bd} .signal-row b{font-size:19px}
-.hint{text-align:center;font-size:12px;color:#9aa7bd;padding:10px 0 14px}
-/* LONG-PRESS POPUP */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);display:none;z-index:100;align-items:center;justify-content:center;padding:20px}
 .overlay.show{display:flex}
 .popup{background:#1a1f2e;border:1px solid #2a3550;border-radius:20px;width:100%;max-width:360px;padding:16px;animation:pop .18s ease}
@@ -129,32 +147,28 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 </style>
 </head>
 <body>
-<div class="top"><b>Tull SI <span>ALCHEMIST V13.5</span></b><div class="pill" id="clock">Kampala --:--</div></div>
+<div class="top"><div class="top-left"><img src="/static/856c0fad-11e6-dd5c-c99b-034800609391.webp" class="logo-img" onerror="this.style.display='none';document.getElementById('logoFb').style.display='flex'"><div id="logoFb" class="logo-fallback" style="display:none">◆</div><div><b>Tull SI <span>ALCHEMIST V13.6.2</span></b><div class="sub">Aura trades 🐐 • TULL QUANT SI</div></div></div><div class="pill" id="clock">Kampala --:--</div></div>
 <div class="wrap">
 <div class="tabs">
 <div class="tab active" id="tabXAU" onclick="setPair('XAUUSD')">🥇 GOLD<br><small>XAUUSD</small></div>
 <div class="tab" id="tabBTC" onclick="setPair('BTCUSD')">₿ BTC<br><small>BTCUSD</small></div>
 </div>
 <div class="card" id="newsCard"><b>📰 NEWS SIGNAL - 30 MINS BEFORE ONLY + NEWS POWER +10%</b><div id="newsBanner" class="mut" style="margin-top:6px">No News - Waiting 30 min before next news</div></div>
-
-<!-- SINGLE BOX - NO MAJOR / MINOR BOXES -->
 <div class="signal-box" id="signalBox">
   <div class="signal-header"><div><div class="mut" id="pairLabel">GOLD • XAUUSD • <span class="live-dot"></span> LIVE</div><div class="big" id="price">--</div><div class="mut" id="priceSource">Source --</div><div class="mut" id="bias">Bias -- • Conf --%</div></div><div style="text-align:right"><div class="mut">ACTIVE MODE</div><div id="activeMode" style="font-weight:900">--</div><div class="mut" id="step">GET READY</div><div class="mut" id="alch">Alchemist Conf --/7</div></div></div>
-  <div id="sigBox" class="sig wait" style="margin:14px 16px 6px">WAIT — HOLD TO OPEN MENU</div>
+  <div id="sigBox" class="sig wait" style="margin:14px 16px 6px">WAIT</div>
   <div class="signal-row"><span>SIGNAL</span><b id="rowSignal">WAIT</b></div>
   <div class="signal-row"><span>Entry</span><b id="rowEntry">--</b></div>
   <div class="signal-row"><span>SL</span><b id="rowSL" style="color:#ff6b6b">--</b></div>
   <div class="signal-row"><span>TP1</span><b id="rowTP1" style="color:#2fe07a">--</b></div>
   <div class="signal-row"><span>TP2</span><b id="rowTP2" style="color:#2fe07a">--</b></div>
-  <div class="hint">👆 Press &amp; Hold SIGNAL to open menu</div>
 </div>
-
-<div class="card" style="margin-top:14px"><b>📊 WHY? ALCHEMIST ONLY - NO ICT</b><pre id="reason" style="margin-top:8px">Loading...</pre>
+<div class="card" style="margin-top:14px"><b>📊 WHY? ALCHEMIST ONLY - NO ICT - TRADINGVIEW</b><pre id="reason" style="margin-top:8px">Loading...</pre>
 <div style="margin-top:10px;background:#0f1420;border:1px solid #222a3a;border-radius:12px;padding:12px"><b>ALCHEMIST DETAILS</b><div id="alchemist" style="font-size:13px;line-height:1.4;margin-top:4px">--</div></div></div>
 <div class="card"><b>📈 TradingView Chart - <span id="chartPair">OANDA:XAUUSD</span></b>
 <div style="height:420px;margin-top:10px"><iframe id="tvChart" src="https://s.tradingview.com/widgetembed/?frameElementId=tradingview&symbol=OANDA%3AXAUUSD&interval=5&hidesidetoolbar=1&symboledit=1&saveimage=1&toolbarbg=f1f3f6&studies=[]&theme=dark&style=1&timezone=Africa%2FNairobi&withdateranges=1&hidevolume=0&allow_symbol_change=1" style="width:100%;height:100%;border:0;border-radius:12px"></iframe></div>
-<div class="mut" style="margin-top:6px">Top price = Real Spot - GOLD GoldPrice.org, BTC Binance. Blinks every 2s.</div></div>
-<div class="card"><b>🧪 BACKTEST V13.5 Alchemist</b>
+<div class="mut" style="margin-top:6px">Price + Analysis BOTH from TradingView source. Blinks every 2s.</div></div>
+<div class="card"><b>🧪 BACKTEST V13.6.2 TradingView Alchemist</b>
 <div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div>
 <div id="backtest" class="mut">Click Run Backtest.</div></div>
 <div class="card"><b>📰 NewsIQ - 30 Mins Before Only</b><div id="news" class="mut" style="margin-top:8px">Loading news...</div></div>
@@ -162,10 +176,8 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
 <div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: ALCHEMIST? NEWS? PRICE?"><button class="btn2" onclick="ask()">Ask</button></div>
 <div id="askAns" class="mut" style="margin-top:10px">Try: "NEWS?"</div></div>
 <button class="btn" onclick="refresh()">🔄 REFRESH SIGNAL</button>
-<div class="mut" style="text-align:center;margin-top:10px">Tull SI V13.5 • ALCHEMIST ONLY • NO ICT • SINGLE BOX • LONG-PRESS MENU • News 30 mins before +10% • Trade Anytime • Not financial advice</div>
+<div class="mut" style="text-align:center;margin-top:10px">Tull SI V13.6.2 • TULL QUANT SI • Aura trades 🐐 • ALCHEMIST ONLY • NO ICT • SINGLE BOX • LONG-PRESS MENU • TradingView Analysis • News 30 mins before +10% • Trade Anytime • Not financial advice</div>
 </div>
-
-<!-- LONG-PRESS MENU -->
 <div class="overlay" id="overlay" onclick="closeMenu(event)">
   <div class="popup" onclick="event.stopPropagation()">
     <div class="reactions"><span onclick="react('👍')">👍</span><span onclick="react('❤️')">❤️</span><span onclick="react('😂')">😂</span><span onclick="react('😮')">😮</span><span onclick="react('😢')">😢</span><span onclick="react('🙏')">🙏</span><span onclick="react('🔥')">🔥</span></div>
@@ -181,7 +193,6 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;marg
   </div>
 </div>
 <div class="toast" id="toast">Copied ✅</div>
-
 <script>
 let pair='XAUUSD';
 let lastPrice=0;
@@ -214,7 +225,7 @@ async function refresh(){
     document.getElementById('activeMode').innerText=d.active_mode||'--';
     document.getElementById('alch').innerText='Alchemist Conf '+(d.alchemist_conf ?? '--')+'/7';
     document.getElementById('step').innerText=d.step||'--';
-    setSig(document.getElementById('sigBox'), d.signal + ' — HOLD FOR MENU');
+    setSig(document.getElementById('sigBox'), d.signal);
     document.getElementById('rowSignal').innerText=d.signal||'WAIT';
     document.getElementById('rowEntry').innerText=d.min_entry ?? '--';
     document.getElementById('rowSL').innerText=d.sl ?? '--';
@@ -237,7 +248,6 @@ async function refresh(){
     }
   }catch(e){document.getElementById('reason').innerText='Error loading: '+e}
 }
-// LONG-PRESS MENU - Hold 500ms
 let pressTimer=null, longPressed=false;
 const sigEl=document.getElementById('sigBox');
 function startPress(e){longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;if(navigator.vibrate) navigator.vibrate(50);document.getElementById('overlay').classList.add('show');},500);}
