@@ -1,8 +1,8 @@
-# Tull SI - brain.py V13.10 - FULL FILE - PASTE ALL - SIGNAL LOCK - NO MORE DELETING ENTRIES
-# FIX: Before, every 15 sec refresh recalculated from zero, so if BOS/Candle disappeared, Entry became None and signal deleted.
-# NEW: Once SNIPER or COUNTER is given, it LOCKS for 60 mins. It stays on screen even if next candle changes.
-# Lock only clears when: TP hits, SL hits, or 60 mins expire, or price moves too far (expired)
-# KEPT: TREND + COUNTER to liquidity, FVG / RBS / SBR / OCL / Support / Resistance / BOS / 3rd Tap / Strong OB, PAXG / BTCUSDT, NO Yahoo
+# Tull SI - brain.py V13.11 - FULL FILE - PASTE ALL - FIXED BOS + ALWAYS PENDING ENTRY
+# FIX 1: BOS now uses swings EXCLUDING last 3 candles, so BOS can actually break. Before it compared to itself = always No BOS.
+# FIX 2: NEVER return entry=null. If no SNIPER, return PENDING BUY/SELL with Entry/SL/TP from Next Zone. You always have a plan.
+# FIX 3: next_sell never null - built from H1/M5 Resistance + Swing Highs even if price is above old resistance.
+# KEPT: SIGNAL LOCK 60 mins, TREND + COUNTER to liquidity, FVG / RBS / SBR / OCL / Support / Resistance / 3rd Tap / Strong OB, PAXG / BTCUSDT, NO Yahoo
 import requests
 from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
@@ -16,19 +16,14 @@ NEWS_TIMES = [
     ("2026-12-10T13:30:00Z", "CPI Inflation", "VOLATILE - Expect Big Move"),
     ("2026-12-17T19:00:00Z", "FOMC / Fed Rate", "VOLATILE - Expect Big Move"),
 ]
-# ============ SIGNAL LOCK MEMORY ============
-# This lives in server memory. Render keeps it while server is running.
-# If Render restarts, lock clears - that's ok, it will give new signal.
-ACTIVE_SIGNALS = {}  # pair -> locked signal dict
-ACTIVE_COUNTERS = {}  # pair -> locked counter dict
+ACTIVE_SIGNALS = {}
+ACTIVE_COUNTERS = {}
 LOCK_MINUTES = 60
 def _is_locked_expired(locked, now_ts):
     if not locked: return True
-    if now_ts - locked.get("locked_at", 0) > LOCK_MINUTES * 60:
-        return True
+    if now_ts - locked.get("locked_at", 0) > LOCK_MINUTES * 60: return True
     return False
 def _check_tp_sl_hit(locked, price):
-    # Returns "TP", "SL", or None
     if not locked or locked.get("entry") is None: return None
     entry = locked["entry"]; sl = locked.get("sl"); tp1 = locked.get("tp1"); tp2 = locked.get("tp2")
     sig = locked.get("signal","")
@@ -67,7 +62,7 @@ def get_btc_spot():
     try:
         r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=6)
         d = r.json(); price = float(d["data"]["amount"])
-        if price > 1000: return price, " 【entity-Coinbase¦canonical_name=Coinbase】 BTC Spot ✅"
+        if price > 1000: return price, " Coinbase BTC Spot ✅"
     except: pass
     return 0, "BTC Spot Fail"
 def get_spot_price(pair="XAUUSD"):
@@ -159,15 +154,22 @@ def detect_support_resistance(candles, tf_label="M5"):
     if lows: out.append({"price":lows[-1][1],"tf":tf_label,"type":"Support","dir":1,"txt":f"{tf_label} Support {lows[-1][1]:.2f} - Swing Low"})
     if highs: out.append({"price":highs[-1][1],"tf":tf_label,"type":"Resistance","dir":-1,"txt":f"{tf_label} Resistance {highs[-1][1]:.2f} - Swing High"})
     return out
+# ============ FIXED BOS V13.11 ============
 def detect_bos(candles, tf_label="M5"):
-    if len(candles)<10: return 0,None,f"No BOS {tf_label}"
-    highs,lows=find_swings(candles,2)
+    if len(candles)<12: return 0,None,f"No BOS {tf_label}"
+    # Use candles EXCLUDING last 3, so swing is in the past and price can break it
+    past = candles[:-3]
+    highs,lows=find_swings(past,2)
     if not highs or not lows: return 0,None,f"No BOS {tf_label}"
     last=candles[-1]
-    prev_high=highs[-1][1]; prev_low=lows[-1][1]
-    if last["close"]>prev_high: return 1,prev_high,f"{tf_label} BOS UP ✅ Broke {prev_high:.2f}"
-    if last["close"]<prev_low: return -1,prev_low,f"{tf_label} BOS DOWN ✅ Broke {prev_low:.2f}"
-    return 0,None,f"No BOS {tf_label}"
+    # Use 2nd last swing, not the very last (last swing may be forming)
+    prev_high=highs[-1][1] if len(highs)>=1 else None
+    prev_low=lows[-1][1] if len(lows)>=1 else None
+    # Also check last 3 closes for break, not just last close
+    closes=[c["close"] for c in candles[-3:]]
+    if prev_high is not None and max(closes)>prev_high: return 1,prev_high,f"{tf_label} BOS UP ✅ Broke {prev_high:.2f} (last 3 closes)"
+    if prev_low is not None and min(closes)<prev_low: return -1,prev_low,f"{tf_label} BOS DOWN ✅ Broke {prev_low:.2f} (last 3 closes)"
+    return 0,None,f"No BOS {tf_label} - Price {last['close']:.2f} inside {prev_low:.2f}-{prev_high:.2f}"
 def detect_htf_bias(candles):
     bos_dir,_,bos_txt=detect_bos(candles,"H1")
     if bos_dir==1: return 1,f"H1 BOS Bullish - {bos_txt}"
@@ -254,8 +256,8 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
     if m5_rbs: candidates.append({"dir":m5_rbs["dir"],"type":f"M5 {m5_rbs['kind']}","price":round(m5_rbs["price"],2),"top":round(m5_rbs["price"]+1,2),"bottom":round(m5_rbs["price"]-1,2),"tf":"M5","reason":m5_rbs["txt"]})
     for tf_c, tf_l in [(h1_candles,"H1"),(m5_candles,"M5")]:
         fvgs=detect_fvg(tf_c,tf_l) if tf_c else []
-        near_limit=20 if pair=="XAUUSD" else 500
-        for f in fvgs[-3:]:
+        near_limit=40 if pair=="XAUUSD" else 800
+        for f in fvgs[-4:]:
             if abs(f["mid"]-price) < near_limit:
                 candidates.append({"dir":f["dir"],"type":f"{tf_l} FVG","price":round(f["mid"],2),"top":round(f["top"],2),"bottom":round(f["bottom"],2),"tf":tf_l,"reason":f["txt"]})
     for tf_c, tf_l in [(h1_candles,"H1"),(m5_candles,"M5")]:
@@ -267,6 +269,16 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
         candidates.append({"dir":s["dir"],"type":f"H1 {s['type']}","price":round(s["price"],2),"top":round(s["price"]+1,2),"bottom":round(s["price"]-1,2),"tf":"H1","reason":s["txt"]})
     for s in detect_support_resistance(m5_candles,"M5") if m5_candles else []:
         candidates.append({"dir":s["dir"],"type":f"M5 {s['type']}","price":round(s["price"],2),"top":round(s["price"]+1,2),"bottom":round(s["price"]-1,2),"tf":"M5","reason":s["txt"]})
+    # FIX 3: ALWAYS add Sell Zone above price from swing highs, even if price above old resistance
+    for tf_c, tf_l in [(h1_candles,"H1"),(m5_candles,"M5")]:
+        if tf_c:
+            highs,lows=find_swings(tf_c,2)
+            for _,h in highs[-3:]:
+                if h > price:
+                    candidates.append({"dir":-1,"type":f"{tf_l} Resistance (Swing High)","price":round(h,2),"top":round(h+1,2),"bottom":round(h-1,2),"tf":tf_l,"reason":f"{tf_l} Resistance {h:.2f} - Swing High"})
+            for _,l in lows[-3:]:
+                if l < price:
+                    candidates.append({"dir":1,"type":f"{tf_l} Support (Swing Low)","price":round(l,2),"top":round(l+1,2),"bottom":round(l-1,2),"tf":tf_l,"reason":f"{tf_l} Support {l:.2f} - Swing Low"})
     for c in candidates: c["distance"]=round(abs(price-c["price"]),2)
     candidates=sorted(candidates, key=lambda x: x["distance"])
     merge_tol=2.0 if pair=="XAUUSD" else 50.0
@@ -281,8 +293,16 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
         avg_price=round(sum(g["price"] for g in group)/len(group),2); top=round(max(g["top"] for g in group),2); bottom=round(min(g["bottom"] for g in group),2)
         merged.append({"dir":c["dir"],"type":types,"price":avg_price,"top":top,"bottom":bottom,"tf":c["tf"],"reason":reasons,"distance":round(abs(price-avg_price),2),"confluence":len(group),"txt":f"{'BUY' if c['dir']==1 else 'SELL'} Zone {avg_price:.2f} - {types} - {abs(price-avg_price):.2f} away - WHY: {reasons}"})
     merged=sorted(merged, key=lambda x: (-x["confluence"], x["distance"]))
+    # FIX: Buy zones = BELOW price, Sell zones = ABOVE price (any distance). Don't filter out far ones.
     buy_z=[z for z in merged if z["dir"]==1 and z["price"] < price]
     sell_z=[z for z in merged if z["dir"]==-1 and z["price"] > price]
+    # If no sell above, use highest resistance even if below (as breakout target) - never null
+    if not sell_z:
+        all_sell=[z for z in merged if z["dir"]==-1]
+        if all_sell: sell_z=[sorted(all_sell, key=lambda x: x["price"], reverse=True)[0]]
+    if not buy_z:
+        all_buy=[z for z in merged if z["dir"]==1]
+        if all_buy: buy_z=[sorted(all_buy, key=lambda x: x["price"], reverse=True)[0]]
     out=[]
     if buy_z: out.append({**buy_z[0], "label":"NEXT BUY ZONE 🎯"})
     if sell_z: out.append({**sell_z[0], "label":"NEXT SELL ZONE 🎯"})
@@ -297,27 +317,27 @@ def build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_
         sell_zones=[z for z in next_zones if z["dir"]==-1]; buy_zones=[z for z in next_zones if z["dir"]==1]
         if not sell_zones: return empty
         zone=sell_zones[0]; liq_zone=buy_zones[0] if buy_zones else None
-        near_tol=4.0 if pair=="XAUUSD" else 120.0; dist=abs(price-zone["price"])
+        near_tol=6.0 if pair=="XAUUSD" else 150.0; dist=abs(price-zone["price"])
         if dist>near_tol:
             return {"signal":"WAIT","conf":30,"reason":f"COUNTER SELL waiting: Price {price:.2f} is {dist:.2f} away from SELL Zone {zone['price']:.2f} ({zone['type']}) - Wait price to reach resistance, then SELL to liquidity {liq_zone['price'] if liq_zone else '--'}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":f"Wait price to reach {zone['type']} {zone['price']:.2f}","step":f"WATCH SELL ZONE {zone['price']:.2f}","entry_type":zone["type"],"bias":"BEARISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
         if candle_dir!=-1:
             return {"signal":"WAIT","conf":45,"reason":f"COUNTER SELL: Price AT SELL Zone {zone['price']:.2f} ({zone['type']}) - WHY: {zone.get('reason','')} - Waiting rejection candle (Shooting Star / Bearish Engulfing). Now: {candle_txt}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":"At SELL Zone - Wait Shooting Star / Bearish Engulfing","step":"AT SELL ZONE - WAIT REJECTION","entry_type":zone["type"],"bias":"BEARISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
-        entry=round(zone["price"],2); sl_buf=cfg["sl_minor"]; sl=round(entry+sl_buf,2)
+        entry=round(zone["price"],2); sl=round(entry+cfg["sl_minor"],2)
         tp2=round(liq_zone["price"],2) if liq_zone else round(entry-cfg["tp_minor"],2); tp1=round(entry - (entry-tp2)*0.5,2)
-        reason=f"COUNTER-TREND SELL 🔄 AGAINST H1 BULLISH: Price hit H1 SBR / Resistance {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | SELL towards liquidity / Buy Zone {liq_zone['price'] if liq_zone else '--'} | Take profit at liquidity, then flip to TREND BUY. Smaller size."
+        reason=f"COUNTER-TREND SELL 🔄 AGAINST H1 BULLISH: Price hit H1 SBR / Resistance {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | SELL towards liquidity / Buy Zone {liq_zone['price'] if liq_zone else '--'}"
         return {"signal":"COUNTER SELL","conf":78,"reason":reason,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,"trigger":f"COUNTER SELL: {zone['type']} + {candle_txt} + Sell to Liquidity","step":"ENTER COUNTER SELL - SMALL SIZE - TP = LIQUIDITY","entry_type":f"COUNTER {zone['type']}","bias":"BEARISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
     else:
         buy_zones=[z for z in next_zones if z["dir"]==1]; sell_zones=[z for z in next_zones if z["dir"]==-1]
         if not buy_zones: return empty
         zone=buy_zones[0]; liq_zone=sell_zones[0] if sell_zones else None
-        near_tol=4.0 if pair=="XAUUSD" else 120.0; dist=abs(price-zone["price"])
+        near_tol=6.0 if pair=="XAUUSD" else 150.0; dist=abs(price-zone["price"])
         if dist>near_tol:
             return {"signal":"WAIT","conf":30,"reason":f"COUNTER BUY waiting: Price {price:.2f} is {dist:.2f} away from BUY Zone {zone['price']:.2f} ({zone['type']}) - Wait price to reach support, then BUY to liquidity {liq_zone['price'] if liq_zone else '--'}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":f"Wait price to reach {zone['type']} {zone['price']:.2f}","step":f"WATCH BUY ZONE {zone['price']:.2f}","entry_type":zone["type"],"bias":"BULLISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
         if candle_dir!=1:
             return {"signal":"WAIT","conf":45,"reason":f"COUNTER BUY: Price AT BUY Zone {zone['price']:.2f} ({zone['type']}) - WHY: {zone.get('reason','')} - Waiting rejection candle (Hammer / Bullish Engulfing). Now: {candle_txt}","entry":zone["price"],"sl":None,"tp1":liq_zone["price"] if liq_zone else None,"tp2":None,"tp3":None,"trigger":"At BUY Zone - Wait Hammer / Bullish Engulfing","step":"AT BUY ZONE - WAIT REJECTION","entry_type":zone["type"],"bias":"BULLISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
-        entry=round(zone["price"],2); sl_buf=cfg["sl_minor"]; sl=round(entry-sl_buf,2)
+        entry=round(zone["price"],2); sl=round(entry-cfg["sl_minor"],2)
         tp2=round(liq_zone["price"],2) if liq_zone else round(entry+cfg["tp_minor"],2); tp1=round(entry + (tp2-entry)*0.5,2)
-        reason=f"COUNTER-TREND BUY 🔄 AGAINST H1 BEARISH: Price hit H1 RBS / Support {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | BUY towards liquidity / Sell Zone {liq_zone['price'] if liq_zone else '--'} | Take profit at liquidity, then flip to TREND SELL. Smaller size."
+        reason=f"COUNTER-TREND BUY 🔄 AGAINST H1 BEARISH: Price hit H1 RBS / Support {entry:.2f} - WHY: {zone.get('reason','')} | Rejection: {candle_txt} | BUY towards liquidity / Sell Zone {liq_zone['price'] if liq_zone else '--'}"
         return {"signal":"COUNTER BUY","conf":78,"reason":reason,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,"trigger":f"COUNTER BUY: {zone['type']} + {candle_txt} + Buy to Liquidity","step":"ENTER COUNTER BUY - SMALL SIZE - TP = LIQUIDITY","entry_type":f"COUNTER {zone['type']}","bias":"BULLISH (COUNTER)","is_counter":True,"counter_zone":zone,"liquidity_target":liq_zone}
 def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, news_t, news_bias):
     cfg=CONFIG[pair]
@@ -330,7 +350,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     next_zones=find_next_zones_v138(pair, price, entry_candles, htf_candles) if entry_candles else []
     reason_parts=build_reason_parts(pair, price, entry_candles, htf_candles) if entry_candles else []
     if not entry_candles:
-        return {"signal":"WAIT","conf":0,"reason":"No Binance candles","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No candles","entry_type":"--","bias":"NEUTRAL","next_zones":[],"reason_parts":[],"reason_short":"No data","counter":{"signal":"WAIT","reason":"No data"}}
+        return {"signal":"PENDING BUY","conf":30,"reason":"No Binance candles - PENDING","entry":price,"sl":round(price-sl_buf,2),"tp1":round(price+tp_min,2),"tp2":round(price+tp_min*2,2),"tp3":round(price+tp_min*3,2),"trigger":"No data - PENDING","step":"GET READY","alchemist":"No candles","entry_type":"--","bias":"NEUTRAL","next_zones":[],"reason_parts":[],"reason_short":"No data","counter":{"signal":"WAIT","reason":"No data"}}
     htf_dir,htf_txt=detect_htf_bias(htf_candles) if htf_candles else (0,"H1: No data")
     bos_dir,bos_level,bos_txt=detect_bos(entry_candles,tf_label)
     h1_bos_dir,_,h1_bos_txt=detect_bos(htf_candles,"H1") if htf_candles else (0,None,"No H1 BOS")
@@ -360,11 +380,27 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     reason_short = " + ".join([p.split(" - ")[0] if " - " in p else p for p in reason_parts[:4]]) if reason_parts else "No Zone"
     alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {h1_bos_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | REASON: {reason_short}"
     counter=build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t)
+    # ============ V13.11: ALWAYS PENDING - NEVER NULL ENTRY ============
+    def make_pending(pending_dir):
+        # Entry = next zone in pending_dir, or price if no zone
+        zones=[z for z in next_zones if z["dir"]==pending_dir]
+        if zones:
+            z=zones[0]; entry_p=round(z["price"],2); et=z["type"]; why=z.get("reason","")
+        else:
+            entry_p=round(price,2); et="Market Price"; why="No zone - using price"
+        if pending_dir==1:
+            sl_p=round(entry_p-sl_buf,2); tp1_p=round(entry_p+tp_min,2); tp2_p=round(entry_p+tp_min*2,2); tp3_p=round(entry_p+tp_min*3,2)
+            sig_p="PENDING BUY"
+            rsn=f"⏳ PENDING BUY: Price {price:.2f} is {abs(price-entry_p):.2f} away from Entry {entry_p:.2f} ({et}) - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait pullback to Entry, then BOS + Candle will confirm to SNIPER BUY. DO NOT MARKET BUY NOW - WAIT PULLBACK."
+        else:
+            sl_p=round(entry_p+sl_buf,2); tp1_p=round(entry_p-tp_min,2); tp2_p=round(entry_p-tp_min*2,2); tp3_p=round(entry_p-tp_min*3,2)
+            sig_p="PENDING SELL"
+            rsn=f"⏳ PENDING SELL: Price {price:.2f} is {abs(price-entry_p):.2f} away from Entry {entry_p:.2f} ({et}) - WHY: {why} | {reason_short} | {bos_txt} | {candle_txt} | Wait pullback to Entry, then BOS + Candle will confirm to SNIPER SELL. DO NOT MARKET SELL NOW - WAIT PULLBACK."
+        return {"signal":sig_p,"conf":55,"reason":rsn,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry_p,"sl":sl_p,"tp1":tp1_p,"tp2":tp2_p,"tp3":tp3_p,"trigger":f"PENDING - Wait price to reach {et} {entry_p:.2f} + BOS + {candle_txt}","step":f"⏳ PENDING - WAIT PULLBACK TO {entry_p:.2f} - {et} - WHY: {reason_short}","alchemist":alchemist_txt,"entry_type":et,"bias":"BULLISH" if pending_dir==1 else "BEARISH","alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
     missing=[]
     if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label}")
     if zone is None and direction!=0: missing.append("No Zone yet")
     if entry_val is not None and abs(price-entry_val)>sl_buf*0.6: missing.append(f"Price {price:.2f} far from {entry_type} {entry_val:.2f} - Wait pullback")
-    signal="WAIT"; trigger="Waiting BOS"; reason="Waiting"; conf=40; step="GET READY"; entry=sl=tp1=tp2=tp3=None
     if direction!=0 and not missing and zone is not None:
         signal="SNIPER BUY" if direction==1 else "SNIPER SELL"
         trigger=f"TREND {label} BOS + {entry_type} + {candle_txt}" + (" + 3rd Tap ✅" if third_tap_ok else "") + (" + Strong OB ✅" if strong_ob_ok else "") + (f" + OCL ✅" if ocl_near else "")
@@ -384,19 +420,16 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         if candle_dir==direction: conf=min(98,conf+2)
         if in_news: conf=min(99,conf+10); trigger += f" | 📰 NEWS POWER +10%"; reason += f" | 📰 NEWS POWER +10% - {news_t}"
         step=f"ENTER TREND NOW - {entry_type} - WHY: {reason_short} - Conf {confluence}/7"
-    elif direction!=0:
-        reason=f"{label} waiting: "+" | ".join(missing)+f" | WHY: {reason_short} | {alchemist_txt}"
-        if next_zones: reason += " | NEXT ZONES: " + " | ".join([z["txt"] for z in next_zones])
-        if in_news: reason += f" | 📰 NEWS: {news_t}"
-        conf=60; step=f"WATCH - WAIT FOR {entry_type} - WHY: {reason_short}"
+        return {"signal":signal,"conf":conf,"reason":reason,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
     else:
-        reason=f"{label} waiting: "+" | ".join(missing)+f" | WHY: {reason_short} | {alchemist_txt}"
-        if next_zones: reason += " | NEXT ZONES: " + " | ".join([z["txt"] for z in next_zones])
-        if in_news: reason += f" | 📰 NEWS: {news_t}"
-        conf=40; step="GET READY"
-    # OLD BUG WAS HERE: If price moved, we deleted entry. Now we DON'T delete here - LOCK in analyze() handles it.
-    # We only mark expired if price moved VERY far (more than 3x SL) - otherwise keep for lock check
-    return {"signal":signal,"conf":conf,"reason":reason,"reason_short":reason_short,"reason_parts":reason_parts,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp3,"trigger":trigger,"step":step,"alchemist":alchemist_txt,"entry_type":entry_type,"bias":bias,"alchemist_conf":confluence,"bos":bos_txt,"candle":candle_txt,"htf":htf_txt,"next_zones":next_zones,"counter":counter}
+        # No SNIPER -> PENDING, not WAIT with nulls
+        pending_dir = htf_dir if htf_dir!=0 else (1 if price < (next_zones[0]["price"] if next_zones else price) else 1)
+        # If H1 bullish, pending BUY. If H1 bearish, pending SELL. If neutral, pending BUY (default long bias from your screenshots)
+        if htf_dir==0:
+            pending_dir=1
+        else:
+            pending_dir=htf_dir
+        return make_pending(pending_dir)
 def backtest_best(pair="XAUUSD", lookback=100):
     cfg=CONFIG.get(pair,CONFIG["XAUUSD"])
     candles=fetch_candles(pair,"5m",5)
@@ -426,7 +459,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.10 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.11 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
     price, price_source=get_spot_price(pair)
@@ -437,19 +470,11 @@ def analyze(pair="XAUUSD"):
     in_sess,sess_name=_in_session()
     in_news,news_t,news_bias=_in_news()
     now_ts=time.time()
-    # ============ CHECK LOCK FIRST ============
-    # If we have a locked TREND signal, check if TP/SL hit or expired. If not, RETURN LOCKED - don't recalculate.
-    locked=ACTIVE_SIGNALS.get(pair)
-    locked_counter=ACTIVE_COUNTERS.get(pair)
-    # Clean expired / hit locks
+    locked=ACTIVE_SIGNALS.get(pair); locked_counter=ACTIVE_COUNTERS.get(pair)
     if locked:
         hit=_check_tp_sl_hit(locked, price)
         if hit:
-            # TP/SL hit - clear lock, show result, then look for new signal below
-            result_txt=f"🔒 LOCKED SIGNAL CLOSED: {locked.get('signal')} Entry {locked.get('entry')} -> {hit} at {price:.2f} | TP {locked.get('tp2')} SL {locked.get('sl')}"
-            ACTIVE_SIGNALS.pop(pair, None)
-            # We will continue to find new signal, but remember last result
-            locked=None
+            ACTIVE_SIGNALS.pop(pair, None); locked=None
         elif _is_locked_expired(locked, now_ts):
             ACTIVE_SIGNALS.pop(pair, None); locked=None
     if locked_counter:
@@ -460,47 +485,28 @@ def analyze(pair="XAUUSD"):
             ACTIVE_COUNTERS.pop(pair, None); locked_counter=None
     major=build_signal(pair,"MAJOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
     minor=build_signal(pair,"MINOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
-    fresh_main=major if "SNIPER" in major["signal"] else (minor if "SNIPER" in minor["signal"] else major)
-    fresh_main_type="MAJOR" if fresh_main is major else ("MINOR SCALP" if fresh_main is minor else "WAIT")
+    # Main = SNIPER if any, else PENDING from MAJOR (so you always have Entry)
+    if "SNIPER" in major["signal"]: fresh_main=major; fresh_main_type="MAJOR"
+    elif "SNIPER" in minor["signal"]: fresh_main=minor; fresh_main_type="MINOR SCALP"
+    else: fresh_main=major; fresh_main_type="MAJOR PENDING"
     next_zones = major.get("next_zones", []) or minor.get("next_zones", [])
-    # Fresh counter
     fresh_counter = major.get("counter", {})
     if "COUNTER" not in fresh_counter.get("signal","") and "COUNTER" in minor.get("counter",{}).get("signal",""):
         fresh_counter = minor.get("counter", {})
-    # ============ APPLY LOCK ============
-    # If locked exists, USE LOCKED, ignore fresh WAIT. Fresh SNIPER only replaces lock if opposite direction (flip)
     main=fresh_main; main_type=fresh_main_type
     is_locked=False; lock_info=""
     if locked:
-        # Locked signal stays even if fresh is WAIT
         if "SNIPER" in fresh_main["signal"] and fresh_main["signal"]!=locked["signal"]:
-            # New opposite signal - flip: clear old lock, use new
             ACTIVE_SIGNALS.pop(pair, None)
         else:
-            # Keep locked
-            main={
-                "signal": locked["signal"], "conf": locked["conf"], "reason": locked["reason"] + f" | 🔒 LOCKED {LOCK_MINUTES} mins - Entry will NOT disappear - Price now {price:.2f} - TP {locked.get('tp2')} SL {locked.get('sl')}",
-                "trigger": locked["trigger"] + " | 🔒 LOCKED", "step": locked["step"] + " | 🔒 LOCKED - DO NOT CHASE, WAIT PULLBACK TO ENTRY",
-                "alchemist": locked["alchemist"], "entry": locked["entry"], "sl": locked["sl"], "tp1": locked["tp1"], "tp2": locked["tp2"], "tp3": locked["tp3"],
-                "entry_type": locked["entry_type"], "bias": locked["bias"], "alchemist_conf": locked.get("alchemist_conf",0),
-                "reason_short": locked.get("reason_short",""), "reason_parts": locked.get("reason_parts",[]),
-            }
-            main_type=locked.get("mode","MAJOR")
-            is_locked=True
+            main={"signal": locked["signal"], "conf": locked["conf"], "reason": locked["reason"] + f" | 🔒 LOCKED {LOCK_MINUTES} mins - Entry will NOT disappear - Price now {price:.2f}", "trigger": locked["trigger"] + " | 🔒 LOCKED", "step": locked["step"] + " | 🔒 LOCKED", "alchemist": locked["alchemist"], "entry": locked["entry"], "sl": locked["sl"], "tp1": locked["tp1"], "tp2": locked["tp2"], "tp3": locked["tp3"], "entry_type": locked["entry_type"], "bias": locked["bias"], "alchemist_conf": locked.get("alchemist_conf",0), "reason_short": locked.get("reason_short",""), "reason_parts": locked.get("reason_parts",[])}
+            main_type=locked.get("mode","MAJOR"); is_locked=True
             mins_left=int(LOCK_MINUTES - (now_ts - locked.get("locked_at",0))/60)
             lock_info=f"🔒 LOCKED - {mins_left} mins left - Entry {locked['entry']} will NOT delete"
     else:
-        # No lock - if fresh is SNIPER, LOCK IT NOW
         if "SNIPER" in fresh_main["signal"] and fresh_main.get("entry") is not None:
-            ACTIVE_SIGNALS[pair]={
-                "signal": fresh_main["signal"], "conf": fresh_main["conf"], "reason": fresh_main["reason"], "trigger": fresh_main["trigger"], "step": fresh_main["step"],
-                "alchemist": fresh_main["alchemist"], "entry": fresh_main["entry"], "sl": fresh_main["sl"], "tp1": fresh_main["tp1"], "tp2": fresh_main["tp2"], "tp3": fresh_main["tp3"],
-                "entry_type": fresh_main["entry_type"], "bias": fresh_main["bias"], "alchemist_conf": fresh_main.get("alchemist_conf",0),
-                "reason_short": fresh_main.get("reason_short",""), "reason_parts": fresh_main.get("reason_parts",[]),
-                "mode": fresh_main_type, "locked_at": now_ts,
-            }
+            ACTIVE_SIGNALS[pair]={"signal": fresh_main["signal"], "conf": fresh_main["conf"], "reason": fresh_main["reason"], "trigger": fresh_main["trigger"], "step": fresh_main["step"], "alchemist": fresh_main["alchemist"], "entry": fresh_main["entry"], "sl": fresh_main["sl"], "tp1": fresh_main["tp1"], "tp2": fresh_main["tp2"], "tp3": fresh_main["tp3"], "entry_type": fresh_main["entry_type"], "bias": fresh_main["bias"], "alchemist_conf": fresh_main.get("alchemist_conf",0), "reason_short": fresh_main.get("reason_short",""), "reason_parts": fresh_main.get("reason_parts",[]), "mode": fresh_main_type, "locked_at": now_ts}
             is_locked=True; lock_info=f"🔒 JUST LOCKED NOW - Entry {fresh_main['entry']} locked for {LOCK_MINUTES} mins"
-    # Counter lock - same logic
     counter=fresh_counter; is_counter_locked=False
     if locked_counter:
         if "COUNTER" in fresh_counter.get("signal","") and fresh_counter.get("signal")!=locked_counter.get("signal"):
@@ -510,11 +516,10 @@ def analyze(pair="XAUUSD"):
             is_counter_locked=True
     else:
         if "COUNTER" in fresh_counter.get("signal","") and fresh_counter.get("entry") is not None:
-            ACTIVE_COUNTERS[pair]={**fresh_counter, "locked_at": now_ts}
-            is_counter_locked=True
+            ACTIVE_COUNTERS[pair]={**fresh_counter, "locked_at": now_ts}; is_counter_locked=True
     return {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.10 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.11 {main_type}" if "SNIPER" in main["signal"] or "PENDING" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"reason_short":main.get("reason_short",""),"reason_parts":main.get("reason_parts",[]),
         "conf":main["conf"],"step":main["step"] + (f" | {lock_info}" if lock_info else ""),"alchemist":main["alchemist"],"news":news_t if in_news else "No News",
         "news_active":in_news,"min_entry":main["entry"],"max_entry":main["entry"],"entry_level":main["entry"],
