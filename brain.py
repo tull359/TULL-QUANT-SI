@@ -1,9 +1,7 @@
-# Tull SI - brain.py V12.6 - MAJOR + MINOR + SPOT PRICE FIX
+# Tull SI - brain.py V12.7 - MAJOR + MINOR + REAL SPOT PRICE - NO YAHOO FOR PRICE
 # MAJOR: D > H4 > H1 > M15 > M5 - SMA = HARD BLOCK - SL GOLD 4 TP 12 (1:3)
 # MINOR: H4 > H1 > M15 > M5 > M1 - SMA = WARNING ONLY - SL GOLD 2 TP 4 (1:2)
-# PRICE FIX: 【entity-TradingView¦canonical_name=TradingView】 OANDA Spot first, 【entity-Yahoo¦canonical_name=Yahoo】 Spot XAUUSD=X second, Futures LAST - never show Futures as main price
-# BEST kept: Sweep + ChoCH + FVG + TAP + SMA + Engulfing + Session + News
-# ICT added: Daily + H4 + OB + Premium/Discount + M5/M1
+# PRICE V12.7: GOLD = goldprice.org Spot, BTC = 【entity-Binance¦canonical_name=Binance】 Spot. 【entity-Yahoo¦canonical_name=Yahoo】 ONLY for candles, NEVER for price.
 import urllib.request
 import json
 import yfinance as yf
@@ -21,9 +19,9 @@ CONFIG = {
 LONDON_START = (10, 0); LONDON_END = (13, 0)
 NY_START = (15, 30); NY_END = (18, 0)
 NEWS_TIMES = ["2026-12-04T13:30:00Z", "2026-12-04T15:00:00Z", "2026-12-10T13:30:00Z"]
-# V12.6: Spot first, Futures last
 TICKER_LIST = {"XAUUSD": ["XAUUSD=X", "GC=F", "GOLD"], "BTCUSD": ["BTC-USD", "BTCUSD=X"]}
 _cache_tv = {}
+_cache_price = {}
 
 def tv_price(pair="XAUUSD"):
     cfg = CONFIG.get(pair, CONFIG["XAUUSD"]); symbol = cfg["tv"]
@@ -39,34 +37,79 @@ def tv_price(pair="XAUUSD"):
     if symbol in _cache_tv: return _cache_tv[symbol]["price"]
     return 0
 
+def get_gold_spot():
+    # goldprice.org - free, no key, allows servers - real Spot Gold
+    try:
+        r = requests.get("https://data-asg.goldprice.org/dbXRates/USD", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        d = r.json()
+        price = float(d["items"][0]["curr"] if "curr" in d["items"][0] else d["items"][0]["curr_price"] if "curr_price" in d["items"][0] else 0)
+        # goldprice.org format: items[0].curr = XAU price
+        if price == 0:
+            # try alternative field
+            price = float(d["items"][0].get("curr", 0))
+        if price > 1000 and price < 10000:
+            return price, "GoldPrice.org Spot ✅"
+    except Exception as e:
+        print(f"GoldPrice fail: {e}")
+    # Fallback 2: metals.live / gold-api
+    try:
+        r = requests.get("https://api.gold-api.com/price/XAU", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        d = r.json(); price = float(d.get("price", 0))
+        if price > 1000 and price < 10000:
+            return price, "Gold-API Spot ✅"
+    except Exception as e:
+        print(f"Gold-API fail: {e}")
+    return 0, "Gold Spot Fail"
+
+def get_btc_spot():
+    # Binance public - free, no key, allows servers - real BTCUSDT
+    try:
+        r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=8)
+        d = r.json(); price = float(d.get("price", 0))
+        if price > 1000:
+            return price, "Binance BTCUSDT Spot ✅"
+    except Exception as e:
+        print(f"Binance BTC fail: {e}")
+    # Fallback: 【entity-Coinbase¦canonical_name=Coinbase】
+    try:
+        r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=8)
+        d = r.json(); price = float(d["data"]["amount"])
+        if price > 1000:
+            return price, "【entity-Coinbase¦canonical_name=Coinbase】 BTC Spot ✅"
+    except Exception as e:
+        print(f"【entity-Coinbase¦canonical_name=Coinbase】 fail: {e}")
+    return 0, "BTC Spot Fail"
+
 def get_spot_price(pair="XAUUSD"):
-    # 1. 【entity-TradingView¦canonical_name=TradingView】 OANDA Spot - BEST
+    # 1. Try TradingView first (if it works)
     p = tv_price(pair)
     if p > 0:
-        return p, "【entity-TradingView¦canonical_name=TradingView】 OANDA Spot ✅"
-    # 2. 【entity-Yahoo¦canonical_name=Yahoo】 SPOT - XAUUSD=X for GOLD, BTC-USD for BTC - NOT Futures
-    spot_ticker = "XAUUSD=X" if pair == "XAUUSD" else "BTC-USD"
-    try:
-        candles = fetch_from_yahoo_chart(spot_ticker, "1m", "1d")
-        if candles and candles[-1]["close"] > 0:
-            return candles[-1]["close"], f"【entity-Yahoo¦canonical_name=Yahoo】 Spot {spot_ticker} ✅"
-    except Exception as e:
-        print(f"Spot fallback fail {spot_ticker}: {e}")
-    # 3. Last resort - M5 Spot candles from TICKER_LIST (Spot first)
+        # Sanity check: GOLD must be 1000-10000, BTC must be 10000-500000
+        if pair == "XAUUSD" and 1000 < p < 10000:
+            return p, "【entity-TradingView¦canonical_name=TradingView】 OANDA Spot ✅"
+        if pair == "BTCUSD" and 10000 < p < 500000:
+            return p, "【entity-TradingView¦canonical_name=TradingView】 【entity-Binance¦canonical_name=Binance】 Spot ✅"
+    # 2. Real Spot APIs - NO 【entity-YAHOO¦canonical_name=Yahoo】
+    if pair == "XAUUSD":
+        price, src = get_gold_spot()
+        if price > 0:
+            return price, src
+    else:
+        price, src = get_btc_spot()
+        if price > 0:
+            return price, src
+    # 3. Last resort: M5 candle close (【entity-Yahoo¦canonical_name=Yahoo】 Spot candles, not Futures price)
     try:
         m5 = fetch_candles(pair, "5m", 5)
         if m5 and m5[-1]["close"] > 0:
-            return m5[-1]["close"], "【entity-Yahoo¦canonical_name=Yahoo】 Spot M5 ✅"
+            # Sanity check for BTC - if Yahoo gives 51k when real is 90k+, reject it
+            c = m5[-1]["close"]
+            if pair == "BTCUSD" and c < 20000:
+                return 0, "⚠️ Yahoo BTC Bad Data - Rejected"
+            return c, "⚠️ Yahoo M5 Candle - Check Chart"
     except Exception as e:
         print(f"M5 spot fail: {e}")
-    # 4. Futures only if everything else fails - with warning
-    try:
-        fut = fetch_from_yahoo_chart("GC=F" if pair=="XAUUSD" else "BTC-USD", "1m", "1d")
-        if fut and fut[-1]["close"] > 0:
-            return fut[-1]["close"], "⚠️ 【entity-Yahoo¦canonical_name=Yahoo】 Futures - May differ $20-30 from Spot"
-    except Exception as e:
-        print(f"Futures fail: {e}")
-    return 0, "No Price"
+    return 0, "No Price - Check Chart"
 
 def _now_kampala(): return datetime.now(timezone.utc) + timedelta(hours=3)
 def _in_session():
@@ -97,7 +140,7 @@ def fetch_from_yahoo_chart(ticker, interval="15m", range_days="5d"):
             candles.append({"time": datetime.fromtimestamp(timestamps[i]), "open": float(o), "high": float(h), "low": float(l), "close": float(c), "volume": float(v) if v is not None else 0.0})
         return candles
     except Exception as e:
-        print(f" 【entity-Yahoo¦canonical_name=Yahoo】 Chart fail {ticker}: {e}"); return []
+        print(f" Yahoo Chart fail {ticker}: {e}"); return []
 
 def fetch_from_yfinance(ticker, interval="15m", days=5):
     try:
@@ -369,7 +412,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2), "dir":"BUY" if sweep_dir==1 else "SELL", "result":result, "time":str(candles[i]["time"]), "zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair, "total_trades":total, "wins":wins, "losses":losses, "win_rate":round((wins/total*100) if total else 0,1), "trades":trades[-10:], "note":f"BEST V12.6 MAJOR M5 backtest - OB/FVG - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair, "total_trades":total, "wins":wins, "losses":losses, "win_rate":round((wins/total*100) if total else 0,1), "trades":trades[-10:], "note":f"BEST V12.7 MAJOR M5 backtest - OB/FVG - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
@@ -377,7 +420,7 @@ def analyze(pair="XAUUSD"):
     if price == 0:
         m5 = fetch_candles(pair, "5m", 5)
         price = m5[-1]["close"] if m5 else 0
-        price_source = "Fallback M5 Candle"
+        price_source = "Fallback M5 - Check Chart"
     in_sess, sess_name = _in_session()
     in_news, news_t = _in_news()
     major = build_signal(pair, "MAJOR", price, price_source, in_sess, sess_name, in_news, news_t)
@@ -386,7 +429,7 @@ def analyze(pair="XAUUSD"):
     main_type = "MAJOR" if main is major else ("MINOR SCALP" if main is minor else "WAIT")
     return {
         "pair": pair, "price": round(price,2), "price_source": price_source, "bias": main["bias"], "signal": main["signal"],
-        "type": f"BEST V12.6 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "type": f"BEST V12.7 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
         "trigger": main["trigger"], "reason": main["reason"], "conf": main["conf"], "step": main["step"],
         "ict": main["ict"], "msnr": main["msnr"], "orderflow": main["orderflow"],
         "min_entry": main["entry"], "max_entry": main["entry"], "entry_level": main["entry"],
