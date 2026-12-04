@@ -1,20 +1,19 @@
-# Tull SI - brain.py V13.5 FINAL - ALCHEMIST ONLY - NO ICT
-# REMOVED: Daily, H4, ChoCH, FVG, Premium/Discount, SMA, ICT Sweep, Off-Session Block, News Block
+# Tull SI - brain.py V13.6.1 - ALCHEMIST ONLY - 【entity-TRADINGVIEW¦canonical_name=TradingView】 ANALYSIS - NO 【entity-YAHOO¦canonical_name=Yahoo】
+# REMOVED: 【entity-Yahoo¦canonical_name=Yahoo】, yfinance, Daily, H4, ChoCH, FVG, Premium/Discount, SMA, ICT Sweep, Off-Session Block
 # KEPT: SBR/RBS + OCL + 3rd Tap + Strong OB + BOS + Hammer/Shooting/Doji + HTF BOS Bias
-# NEWS: Signal 30 mins BEFORE news only + News Power +10% Conf
-# PRICE: GoldPrice.org, 【entity-Binance¦canonical_name=Binance】, 【entity-TradingView¦canonical_name=TradingView】 - NO 【entity-Yahoo¦canonical_name=Yahoo】 for price
-import urllib.request
+# PRICE + CANDLES BOTH FROM 【entity-TRADINGVIEW¦canonical_name=TradingView】 SOURCE:
+#   BTCUSD -> 【entity-Binance¦canonical_name=Binance】 klines = 【entity-TradingView¦canonical_name=TradingView】 【entity-BINANCE¦canonical_name=Binance】:BTCUSD
+#   XAUUSD -> 【entity-TradingView¦canonical_name=TradingView】 UDF OANDA:XAUUSD + GoldPrice.org spot
+# NEWS: 30 mins BEFORE only + News Power +10%
 import json
-import yfinance as yf
-import pandas as pd
 import requests
 import time
 from datetime import datetime, timedelta, timezone
-from trigger_tables import PAIRS, YF_TICKERS, MAX_ENTRY_DISTANCE
+from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
 
 CONFIG = {
-    "XAUUSD": {"sl_major": 4.0, "tp_major": 8.0, "sl_minor": 2.0, "tp_minor": 4.0, "tv": "OANDA:XAUUSD"},
-    "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0, "tv": "【entity-BINANCE¦canonical_name=Binance】:BTCUSD"},
+    "XAUUSD": {"sl_major": 4.0, "tp_major": 8.0, "sl_minor": 2.0, "tp_minor": 4.0, "tv": "OANDA:XAUUSD", "tv_symbol": "OANDA:XAUUSD"},
+    "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0, "tv": "【entity-BINANCE¦canonical_name=Binance】:BTCUSD", "tv_symbol": "【entity-BINANCE¦canonical_name=Binance】:BTCUSDT"},
 }
 LONDON_START = (10, 0); LONDON_END = (13, 0)
 NY_START = (15, 30); NY_END = (18, 0)
@@ -26,7 +25,6 @@ NEWS_TIMES = [
     ("2026-12-16T13:30:00Z", "Retail Sales", "VOLATILE - Expect Move"),
     ("2026-12-17T19:00:00Z", "FOMC / Fed Rate", "VOLATILE - Expect Big Move"),
 ]
-TICKER_LIST = {"XAUUSD": ["XAUUSD=X", "GC=F", "GOLD"], "BTCUSD": ["BTC-USD", "BTCUSD=X"]}
 _cache_tv = {}
 
 def tv_price(pair="XAUUSD"):
@@ -61,7 +59,7 @@ def get_btc_spot():
         r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6)
         d = r.json(); price = float(d.get("price", 0))
         if price > 1000: return price, "Binance BTCUSDT Spot ✅"
-    except Exception as e: print(f"Binance fail: {e}")
+    except Exception as e: print(f"【entity-Binance¦canonical_name=Binance】 fail: {e}")
     try:
         r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=6)
         d = r.json(); price = float(d["data"]["amount"])
@@ -83,16 +81,13 @@ def get_spot_price(pair="XAUUSD"):
     try:
         m5 = fetch_candles(pair, "5m", 5)
         if m5 and m5[-1]["close"] > 0:
-            c = m5[-1]["close"]
-            if pair == "BTCUSD" and c < 20000: return 0, "⚠️ 【entity-Yahoo¦canonical_name=Yahoo】 BTC Bad Data - Rejected"
-            return c, "⚠️ 【entity-Yahoo¦canonical_name=Yahoo】 M5 Candle - Check Chart"
-    except Exception as e: print(f"M5 spot fail: {e}")
+            return m5[-1]["close"], "【entity-TradingView¦canonical_name=TradingView】 Candle Last Close"
+    except Exception as e: print(f"TV candle spot fail: {e}")
     return 0, "No Price - Check Chart"
 
 def _now_kampala(): return datetime.now(timezone.utc) + timedelta(hours=3)
 
 def _in_session():
-    # V13.5 - OFF-SESSION REMOVED - Trade anytime
     now = _now_kampala(); mins = now.hour*60 + now.minute
     london = LONDON_START[0]*60+LONDON_START[1]; london_e = LONDON_END[0]*60+LONDON_END[1]
     ny = NY_START[0]*60+NY_START[1]; ny_e = NY_END[0]*60+NY_END[1]
@@ -101,7 +96,6 @@ def _in_session():
     return True, "Anytime - Off-Session Removed"
 
 def _in_news():
-    # V13.5 - NEWS SIGNAL = 30 MINUTES BEFORE NEWS ONLY
     now = datetime.now(timezone.utc)
     for t, name, bias in NEWS_TIMES:
         dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
@@ -111,47 +105,63 @@ def _in_news():
             return True, f"📰 NEWS IN {mins_left} MINS: {name} - {bias} - ENTER EARLY", bias
     return False, None, "No News"
 
-def fetch_from_yahoo_chart(ticker, interval="15m", range_days="5d"):
+# ============ TRADINGVIEW CANDLES - NO 【entity-YAHOO¦canonical_name=Yahoo】 ============
+def fetch_from_binance(interval="5m", limit=200):
     try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={range_days}&interval={interval}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            data = json.loads(resp.read().decode())
-        result = data["chart"]["result"][0]; timestamps = result["timestamp"]; quote = result["indicators"]["quote"][0]
-        candles = []
-        for i in range(len(timestamps)):
-            o=quote["open"][i]; h=quote["high"][i]; l=quote["low"][i]; c=quote["close"][i]; v=quote["volume"][i]
-            if o is None or h is None or l is None or c is None: continue
-            candles.append({"time": datetime.fromtimestamp(timestamps[i]), "open": float(o), "high": float(h), "low": float(l), "close": float(c), "volume": float(v) if v is not None else 0.0})
+        m = {"1m":"1m","5m":"5m","15m":"15m","1h":"1h","4h":"4h"}.get(interval,"5m")
+        r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol":"BTCUSDT","interval":m,"limit":limit}, timeout=10)
+        data = r.json()
+        candles=[]
+        for row in data:
+            candles.append({"time": datetime.fromtimestamp(row[0]/1000), "open": float(row[1]), "high": float(row[2]), "low": float(row[3]), "close": float(row[4]), "volume": float(row[5])})
         return candles
     except Exception as e:
-        print(f"【entity-Yahoo¦canonical_name=Yahoo】 Chart fail {ticker}: {e}"); return []
+        print(f"Binance klines fail: {e}"); return []
 
-def fetch_from_yfinance(ticker, interval="15m", days=5):
+def fetch_from_tradingview_udf(pair, interval="5m", limit=200):
     try:
-        end = datetime.now(); start = end - timedelta(days=days)
-        data = yf.download(ticker, start=start, end=end, interval=interval, auto_adjust=True, progress=False)
-        if isinstance(data.columns, pd.MultiIndex): data.columns = data.columns.get_level_values(0)
-        if data.empty: return []
-        df = data[['Open','High','Low','Close','Volume']].copy(); df.dropna(inplace=True)
-        candles = []
-        for idx, row in df.iterrows():
-            candles.append({"time": idx, "open": float(row['Open']), "high": float(row['High']), "low": float(row['Low']), "close": float(row['Close']), "volume": float(row['Volume'])})
-        return candles
+        tv_interval = {"1m":"1","5m":"5","15m":"15","1h":"60","4h":"240"}.get(interval,"5")
+        now_ts = int(time.time())
+        from_ts = now_ts - (limit * int(tv_interval) * 60) - 3600
+        urls = [
+            f"https://udf-proxy.tradingview.com/history?symbol=OANDA:XAUUSD&resolution={tv_interval}&from={from_ts}&to={now_ts}",
+        ]
+        for url in urls:
+            try:
+                r = requests.get(url, timeout=10, headers={"User-Agent":"Mozilla/5.0"})
+                d = r.json()
+                if d.get("s") == "ok" and d.get("c"):
+                    candles=[]
+                    for i in range(len(d["t"])):
+                        candles.append({"time": datetime.fromtimestamp(d["t"][i]), "open": float(d["o"][i]), "high": float(d["h"][i]), "low": float(d["l"][i]), "close": float(d["c"][i]), "volume": float(d["v"][i]) if d.get("v") else 0.0})
+                    if candles: return candles
+            except Exception as e:
+                print(f"TV UDF try fail {url}: {e}")
+                continue
     except Exception as e:
-        print(f"yfinance fail {ticker}: {e}"); return []
+        print(f"TV UDF fail: {e}")
+    return []
 
 def fetch_candles(pair, interval="15m", days=5):
-    tickers = TICKER_LIST.get(pair, [YF_TICKERS.get(pair, "XAUUSD=X")])
-    rng = "5d" if interval in ["15m","30m","5m","1m"] else ("60d" if interval in ["1h","60m"] else "1y")
-    yahoo_interval = "60m" if interval == "4h" else interval
-    for ticker in tickers:
-        candles = fetch_from_yahoo_chart(ticker, yahoo_interval, rng)
-        if candles: return candles
-    for ticker in tickers:
-        candles = fetch_from_yfinance(ticker, yahoo_interval, days)
-        if candles: return candles
-    return []
+    limit = 200 if interval in ["1m","5m","15m"] else 100
+    if pair == "BTCUSD":
+        c = fetch_from_binance(interval, limit)
+        if c: return c
+        try:
+            gran = {"1m":60,"5m":300,"15m":900,"1h":3600,"4h":14400}.get(interval,300)
+            r = requests.get("https://api.exchange.coinbase.com/products/BTC-USD/candles", params={"granularity":gran}, timeout=10)
+            data = r.json()
+            candles=[]
+            for row in reversed(data):
+                candles.append({"time": datetime.fromtimestamp(row[0]), "open": float(row[3]), "high": float(row[2]), "low": float(row[1]), "close": float(row[4]), "volume": float(row[5])})
+            if candles: return candles
+        except Exception as e: print(f"Coinbase candles fail: {e}")
+        return []
+    else:
+        c = fetch_from_tradingview_udf(pair, interval, limit)
+        if c: return c
+        print("TV UDF XAU failed - returning empty, will show WAIT")
+        return []
 
 # ============ ALCHEMIST ONLY ============
 def find_swings(candles, n=2):
@@ -280,7 +290,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         htf_candles=fetch_candles(pair,"15m",5)
         label="MINOR M1 SCALP"
     if not entry_candles:
-        return {"signal":"WAIT","conf":0,"reason":"No data","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No data","entry_type":"--","bias":"NEUTRAL"}
+        return {"signal":"WAIT","conf":0,"reason":"No TradingView data - Waiting for TradingView candles","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No data","step":"GET READY","alchemist":"No TradingView data","entry_type":"--","bias":"NEUTRAL"}
     htf_dir,htf_txt=detect_htf_bias(htf_candles) if htf_candles else (0,"HTF: No data")
     bos_dir,bos_level,bos_txt=detect_bos(entry_candles)
     candle_dir,candle_txt=detect_candle_trigger(entry_candles)
@@ -311,9 +321,9 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     bias="BULLISH" if direction==1 else ("BEARISH" if direction==-1 else "NEUTRAL")
     if htf_dir==1 and direction==0: bias="BULLISH"
     if htf_dir==-1 and direction==0: bias="BEARISH"
-    alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7"
+    alchemist_txt=f"ALCHEMIST {label} | TradingView Candles | {htf_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7"
     missing=[]
-    if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label}")
+    if direction==0: missing.append(f"No BOS yet - Waiting BOS on {label} - TradingView")
     if zone is None and direction!=0: missing.append("No SBR/RBS / Strong OB / OCL Zone yet")
     if entry_val is not None and abs(price-entry_val)>sl_buf*0.6:
         missing.append(f"Price {price:.2f} far from {entry_type} {entry_val:.2f} - Wait pullback")
@@ -325,10 +335,10 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
         entry=round(entry_val,2)
         if direction==1:
             sl=round(entry-sl_buf,2); tp1=round(entry+tp_min,2); tp2=round(entry+tp_min*2,2); tp3=round(entry+tp_min*3,2)
-            reason=f"{label} BUY: {bos_txt} | {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Alchemist Conf {confluence}/7 | {sess_name}"
+            reason=f"{label} BUY: {bos_txt} | {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Alchemist Conf {confluence}/7 | {sess_name} | TradingView"
         else:
             sl=round(entry+sl_buf,2); tp1=round(entry-tp_min,2); tp2=round(entry-tp_min*2,2); tp3=round(entry-tp_min*3,2)
-            reason=f"{label} SELL: {bos_txt} | {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Alchemist Conf {confluence}/7 | {sess_name}"
+            reason=f"{label} SELL: {bos_txt} | {zone_txt} | {candle_txt} | {htf_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Alchemist Conf {confluence}/7 | {sess_name} | TradingView"
         conf=85
         if confluence>=5: conf=96
         elif confluence>=4: conf=92
@@ -358,7 +368,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
 def backtest_best(pair="XAUUSD", lookback=100):
     cfg=CONFIG.get(pair,CONFIG["XAUUSD"])
     candles=fetch_candles(pair,"5m",5)
-    if len(candles)<60: return {"pair":pair,"total_trades":0,"wins":0,"losses":0,"win_rate":0,"note":"Not enough candles"}
+    if len(candles)<60: return {"pair":pair,"total_trades":0,"wins":0,"losses":0,"win_rate":0,"note":"Not enough 【entity-TradingView¦canonical_name=TradingView】 candles"}
     trades=[]
     for i in range(60,min(len(candles),60+lookback)):
         window=candles[:i+1]
@@ -384,7 +394,7 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST ONLY V13.5 - SBR/RBS + BOS + Candle - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST ONLY V13.6.1 TradingView - SBR/RBS + BOS + Candle - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
@@ -392,17 +402,16 @@ def analyze(pair="XAUUSD"):
     if price==0:
         m5=fetch_candles(pair,"5m",5)
         price=m5[-1]["close"] if m5 else 0
-        price_source="Fallback M5 - Check Chart"
+        price_source="Fallback TradingView Candle"
     in_sess,sess_name=_in_session()
     in_news,news_t,news_bias=_in_news()
     major=build_signal(pair,"MAJOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
     minor=build_signal(pair,"MINOR",price,price_source,in_sess,sess_name,in_news,news_t,news_bias)
-    # V13.5 SINGLE BOX: Best signal wins - MAJOR first, else MINOR, else MAJOR WAIT
     main=major if "SNIPER" in major["signal"] else (minor if "SNIPER" in minor["signal"] else major)
     main_type="MAJOR" if main is major else ("MINOR SCALP" if main is minor else "WAIT")
     return {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.5 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.6.1 {main_type}" if "SNIPER" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"conf":main["conf"],"step":main["step"],
         "alchemist":main["alchemist"],"news":news_t if in_news else "No News - 30 min before next news",
         "news_active":in_news,
