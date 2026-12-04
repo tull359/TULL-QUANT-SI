@@ -1,72 +1,97 @@
-# Tull SI - main.py V13.8.1 - FULL FILE - PASTE ALL - FIX 500 ERROR
-# FIX: Removed StaticFiles - StaticFiles was crashing on Render with get_logger() TypeError -> 500 Internal Server Error for whole site
-# NEW: Logo served ONLY via /logo.png FileResponse, no mount, no StaticFiles
-# KEPT: V13.8 - WHY THIS ZONE? REASON + NEXT ZONES WITH WHY (H1 RBS / M5 FVG / OCL / Support)
+# Tull SI - main.py V13.8.2 - FULL FILE - PASTE ALL - CRASH-PROOF
+# FIX: If brain.py has any error, site still loads, no more 500 black screen
+# NO StaticFiles, NO CORSMiddleware - both can cause get_logger crash on Render
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, FileResponse
-from fastapi.middleware.cors import CORSMiddleware
-import brain, os
-from trigger_tables import PAIRS
+import os
 app = FastAPI(title="Tull SI")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-# NO StaticFiles here - that was the crash
+# Try to load brain, if it fails, don't crash site
+try:
+    import brain
+    BRAIN_OK = True
+    BRAIN_ERROR = ""
+except Exception as e:
+    brain = None
+    BRAIN_OK = False
+    BRAIN_ERROR = str(e)
+    print(f"BRAIN LOAD FAILED: {e}")
+try:
+    from trigger_tables import PAIRS
+except Exception as e:
+    PAIRS = ["XAUUSD", "BTCUSD"]
+    print(f"PAIRS LOAD FAILED: {e}")
 LOGO_FILE = "static/856c0fad-11e6-dd5c-c99b-034800609391.webp"
 @app.get("/logo.png")
 def logo():
     if os.path.exists(LOGO_FILE):
         return FileResponse(LOGO_FILE, media_type="image/webp")
-    return {"error": "Logo not found"}
+    return {"error": "Logo not found - check static folder"}
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Tull SI V13.8.1 Fixed 500", "logo_exists": os.path.exists(LOGO_FILE)}
+    return {"status": "ok", "app": "Tull SI V13.8.2 Crash-Proof", "brain_ok": BRAIN_OK, "brain_error": BRAIN_ERROR, "logo_exists": os.path.exists(LOGO_FILE), "files": os.listdir(".")}
 @app.get("/api/price")
 def api_price(pair: str = "XAUUSD"):
     p = pair.upper()
     if p not in PAIRS: p = "XAUUSD"
-    price, src = brain.get_spot_price(p)
-    return {"pair": p, "price": round(price, 2), "price_source": src}
+    if not BRAIN_OK:
+        return {"pair": p, "price": 0, "price_source": f"Brain failed: {BRAIN_ERROR}"}
+    try:
+        price, src = brain.get_spot_price(p)
+        return {"pair": p, "price": round(price, 2), "price_source": src}
+    except Exception as e:
+        return {"pair": p, "price": 0, "price_source": f"Error: {e}"}
 @app.get("/api/analyze")
 def api_analyze(pair: str = "XAUUSD"):
     p = pair.upper()
     if p not in PAIRS: p = "XAUUSD"
-    return brain.analyze(p)
+    if not BRAIN_OK:
+        return {"pair": p, "price": 0, "signal": "WAIT", "reason": f"Brain failed to load: {BRAIN_ERROR} - Check Render Logs", "conf": 0, "bias": "NEUTRAL", "next_zones": [], "reason_short": "Brain error", "reason_parts": [BRAIN_ERROR], "alchemist": BRAIN_ERROR, "active_mode": "ERROR", "alchemist_conf": 0, "news": "No News"}
+    try:
+        return brain.analyze(p)
+    except Exception as e:
+        return {"pair": p, "price": 0, "signal": "WAIT", "reason": f"Analyze error: {e}", "conf": 0, "bias": "NEUTRAL", "next_zones": [], "reason_short": "Analyze error", "reason_parts": [str(e)], "alchemist": str(e), "active_mode": "ERROR", "alchemist_conf": 0, "news": "No News"}
 @app.get("/api/all")
 def api_all():
     out = {}
     for p in PAIRS:
-        try: out[p] = brain.analyze(p)
+        try: out[p] = brain.analyze(p) if BRAIN_OK else {"pair": p, "signal": "WAIT", "reason": BRAIN_ERROR}
         except Exception as e: out[p] = {"pair": p, "signal": "WAIT", "reason": f"Error: {e}", "price": 0}
     return out
 @app.get("/api/backtest")
 def api_backtest(pair: str = "XAUUSD"):
     p = pair.upper()
     if p not in PAIRS: p = "XAUUSD"
-    return brain.backtest_best(p, lookback=100)
+    if not BRAIN_OK:
+        return {"pair": p, "total_trades": 0, "wins": 0, "losses": 0, "win_rate": 0, "note": f"Brain failed: {BRAIN_ERROR}"}
+    try: return brain.backtest_best(p, lookback=100)
+    except Exception as e: return {"pair": p, "total_trades": 0, "wins": 0, "losses": 0, "win_rate": 0, "note": f"Error: {e}"}
 @app.get("/api/news")
 def api_news():
     return {"news": [
         {"time": "2026-12-04 13:30 UTC (16:30 Kampala)", "event": "NFP / Jobs", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD", "signal": "30 mins before = 16:00 Kampala - NEWS POWER +10%"},
         {"time": "2026-12-10 13:30 UTC (16:30 Kampala)", "event": "CPI Inflation", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD", "signal": "30 mins before = 16:00 Kampala - NEWS POWER +10%"},
         {"time": "2026-12-17 19:00 UTC (22:00 Kampala)", "event": "FOMC / Fed Rate", "impact": "HIGH", "pairs": "XAUUSD, BTCUSD", "signal": "30 mins before = 21:30 Kampala - NEWS POWER +10%"},
-    ], "rule": "V13.8.1: News = 30 mins BEFORE only. News Power +10%. Next Entry Zones always shown with WHY: H1 RBS / M5 FVG / OCL / Support / Resistance."}
+    ], "rule": "V13.8.2: News = 30 mins BEFORE only. News Power +10%. Next Zones + WHY."}
 @app.get("/api/ask")
 def api_ask(q: str = Query("")):
     ql = q.lower()
+    if not BRAIN_OK:
+        return {"answer": f"Brain failed to load: {BRAIN_ERROR}. Check Render Logs, check if you have a file named logging.py - delete it."}
     if "zone" in ql or "next" in ql or "entry" in ql or "why" in ql:
         d = brain.analyze("XAUUSD")
         zones = d.get("next_zones", [])
         txt = " | ".join([f"{z['label']}: {z['price']} ({z['type']}) - WHY: {z.get('reason','')}" for z in zones]) if zones else "No zones yet"
-        return {"answer": f"WHY THIS ZONE? {d.get('reason_short','')} - NEXT ZONES V13.8.1: Price {d.get('price')} - {txt}. Wait for price to reach zone + BOS + Candle, then SNIPER."}
+        return {"answer": f"WHY THIS ZONE? {d.get('reason_short','')} - NEXT ZONES: Price {d.get('price')} - {txt}."}
     if "alchemist" in ql or "sbr" in ql or "bos" in ql or "fvg" in ql or "ocl" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"ALCHEMIST V13.8.1: Conf {d.get('alchemist_conf',0)}/7. WHY: {d.get('reason_short','')} - {d.get('alchemist','')}"}
+        return {"answer": f"ALCHEMIST V13.8.2: Conf {d.get('alchemist_conf',0)}/7. WHY: {d.get('reason_short','')} - {d.get('alchemist','')}"}
     if "gold" in ql or "xau" in ql:
         d = brain.analyze("XAUUSD")
-        return {"answer": f"GOLD {d.get('price')} - {d.get('signal')} Conf {d.get('conf')}% - WHY: {d.get('reason_short','')} - Next Zones: {d.get('next_zones')}"}
+        return {"answer": f"GOLD {d.get('price')} - {d.get('signal')} Conf {d.get('conf')}% - WHY: {d.get('reason_short','')}"}
     if "btc" in ql:
         d = brain.analyze("BTCUSD")
-        return {"answer": f"BTC {d.get('price')} - {d.get('signal')} Conf {d.get('conf')}% - WHY: {d.get('reason_short','')} - Next Zones: {d.get('next_zones')}"}
-    return {"answer": "Ask me: WHY? ZONES? GOLD? BTC? ALCHEMIST? V13.8.1 = Every zone shows WHY: H1 RBS / M5 FVG / OCL / Support."}
+        return {"answer": f"BTC {d.get('price')} - {d.get('signal')} Conf {d.get('conf')}% - WHY: {d.get('reason_short','')}"}
+    return {"answer": "Ask me: WHY? ZONES? GOLD? BTC? ALCHEMIST?"}
 @app.get("/", response_class=HTMLResponse)
 def home():
     return """
@@ -74,7 +99,7 @@ def home():
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tull SI - ALCHEMIST V13.8.1</title>
+<title>Tull SI - ALCHEMIST V13.8.2</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#0b0e14;color:#e8ecf1;-webkit-user-select:none;user-select:none}
 .top{padding:12px 16px;display:flex;justify-content:space-between;align-items:center;background:#11151f;border-bottom:1px solid #222a3a;position:sticky;top:0;z-index:10}
@@ -91,7 +116,7 @@ def home():
 </style>
 </head>
 <body>
-<div class="top"><div class="top-left"><img src="/logo.png" class="logo-img" onerror="this.style.display='none'"><div><b>Tull SI <span>ALCHEMIST V13.8.1</span></b><div class="sub">Aura trades 🐐 • TULL QUANT SI</div></div></div><div class="pill" id="clock">Kampala --:--</div></div>
+<div class="top"><div class="top-left"><img src="/logo.png" class="logo-img" onerror="this.style.display='none'"><div><b>Tull SI <span>ALCHEMIST V13.8.2</span></b><div class="sub">Aura trades 🐐 • TULL QUANT SI</div></div></div><div class="pill" id="clock">Kampala --:--</div></div>
 <div class="wrap">
 <div class="tabs"><div class="tab active" id="tabXAU" onclick="setPair('XAUUSD')">🥇 GOLD<br><small>XAUUSD</small></div><div class="tab" id="tabBTC" onclick="setPair('BTCUSD')">₿ BTC<br><small>BTCUSD</small></div></div>
 <div class="card" id="newsCard"><b>📰 NEWS SIGNAL - 30 MINS BEFORE ONLY + NEWS POWER +10%</b><div id="newsBanner" class="mut" style="margin-top:6px">No News - Waiting 30 min before next news</div></div>
@@ -108,11 +133,11 @@ def home():
 <div class="card" style="border:2px solid #f5c518"><b>🎯 NEXT ENTRY ZONES - Price Likely To Enter Here</b><div class="mut" style="margin-top:4px">Even on WAIT - Watch these zones. When price reaches zone + BOS + Candle = SNIPER. Each zone shows WHY: H1 RBS / M5 FVG / OCL / Support.</div><div id="nextZones">Loading zones...</div></div>
 <div class="card"><b>📊 WHY? ALCHEMIST ONLY - NO ICT</b><pre id="reason" style="margin-top:8px">Loading...</pre><div style="margin-top:10px;background:#0f1420;border:1px solid #222a3a;border-radius:12px;padding:12px"><b>ALCHEMIST DETAILS</b><div id="alchemist" style="font-size:13px;line-height:1.4;margin-top:4px">--</div></div></div>
 <div class="card"><b>📈 TradingView Chart - <span id="chartPair">OANDA:XAUUSD</span></b><div style="height:420px;margin-top:10px"><iframe id="tvChart" src="https://s.tradingview.com/widgetembed/?frameElementId=tradingview&symbol=OANDA%3AXAUUSD&interval=5&hidesidetoolbar=1&symboledit=1&saveimage=1&toolbarbg=f1f3f6&studies=[]&theme=dark&style=1&timezone=Africa%2FNairobi&withdateranges=1&hidevolume=0&allow_symbol_change=1" style="width:100%;height:100%;border:0;border-radius:12px"></iframe></div></div>
-<div class="card"><b>🧪 BACKTEST V13.8.1</b><div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div><div id="backtest" class="mut">Click Run Backtest.</div></div>
+<div class="card"><b>🧪 BACKTEST V13.8.2</b><div style="display:flex;gap:8px;margin:10px 0"><button class="btn2" onclick="loadBacktest()">Run Backtest</button></div><div id="backtest" class="mut">Click Run Backtest.</div></div>
 <div class="card"><b>📰 NewsIQ</b><div id="news" class="mut" style="margin-top:8px">Loading news...</div></div>
 <div class="card"><b>🤖 Ask Tull SI</b><div style="display:flex;gap:8px;margin-top:10px"><input id="q" placeholder="Ask: WHY? ZONES? GOLD? BTC?"><button class="btn2" onclick="ask()">Ask</button></div><div id="askAns" class="mut" style="margin-top:10px">Try: "WHY?"</div></div>
 <button class="btn" onclick="refresh()">🔄 REFRESH SIGNAL</button>
-<div class="mut" style="text-align:center;margin-top:10px">Tull SI V13.8.1 • TULL QUANT SI • Aura trades 🐐 • ALCHEMIST ONLY • NEXT ZONES + WHY • Not financial advice</div>
+<div class="mut" style="text-align:center;margin-top:10px">Tull SI V13.8.2 • TULL QUANT SI • Aura trades 🐐 • ALCHEMIST ONLY • NEXT ZONES + WHY • Not financial advice</div>
 </div>
 <div class="overlay" id="overlay" onclick="closeMenu(event)"><div class="popup" onclick="event.stopPropagation()"><div class="reactions"><span onclick="react('👍')">👍</span><span onclick="react('❤️')">❤️</span><span onclick="react('😂')">😂</span><span onclick="react('😮')">😮</span><span onclick="react('😢')">😢</span><span onclick="react('🙏')">🙏</span><span onclick="react('🔥')">🔥</span></div><div class="menu-item" onclick="copyItem('signal')"><span>📋 Copy Signal</span><span>↗️</span></div><div class="menu-item" onclick="copyItem('entry')"><span>📋 Copy Entry</span><span>↗️</span></div><div class="menu-item" onclick="copyItem('sl')"><span>📋 Copy SL</span><span>↗️</span></div><div class="menu-item" onclick="copyItem('tp')"><span>📋 Copy TP1 + TP2</span><span>↗️</span></div><div class="menu-item" onclick="copyItem('all')"><span>📋 Copy Full Signal</span><span>↗️</span></div><div class="menu-item" onclick="shareSignal()"><span>📤 Forward / Share</span><span>↗️</span></div><div class="menu-item" onclick="askWhy()"><span>🤖 Ask Tull SI - Why this signal?</span><span>✦</span></div><div class="menu-item delete" onclick="closeMenu()"><span>❌ Close</span><span>🗑️</span></div></div></div>
 <div class="toast" id="toast">Copied ✅</div>
@@ -172,5 +197,6 @@ setInterval(tick,1000);tick();refresh();refreshPrice();loadNews(); setInterval(r
 </html>
     """
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    import uvicorn, os
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
