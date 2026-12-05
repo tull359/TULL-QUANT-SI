@@ -1,7 +1,10 @@
-# Tull SI - brain.py V13.13 - FULL FILE - PASTE ALL - MAJOR = TREND, COUNTER = PULLBACK ONLY
-# MAJOR TREND: Price AT zone + BOS = SNIPER BUY/SELL - ENTER NOW. Price HEADING TO zone = TREND BUY/SELL - WAITING FOR CONFIRMATION
-# COUNTER: Price HEADING TO opposite zone = PULLBACK SELL / PULLBACK BUY. Price AT opposite zone + rejection = COUNTER SELL / COUNTER BUY
-# KEPT: FIXED BOS (excludes last 3 candles), ALWAYS Entry/SL/TP (never null), SIGNAL LOCK 60 mins, TREND + COUNTER to liquidity, FVG / RBS / SBR / OCL / Support / Resistance / 3rd Tap / Strong OB, PAXG / BTCUSDT
+# Tull SI - brain.py V13.14 - FULL FILE - PASTE ALL - ONE SIGNAL ONLY + CANDLE CLOSE LOCK
+# FIX: Signal changes every minute -> NOW signal only changes when M5 candle closes (every 5 mins)
+# FIX: Two signals at same time -> NOW ONE SIGNAL ONLY: Either MAJOR or COUNTER, never both
+# MAJOR: SNIPER BUY/SELL = ENTER NOW. TREND BUY/SELL = WAITING FOR CONFIRMATION
+# COUNTER: PULLBACK SELL/BUY = Waiting pullback. COUNTER SELL/BUY = ENTER COUNTER SMALL SIZE
+# LOCK: Once SNIPER locked, stays 60 mins OR until TP/SL hit. NEVER flips to opposite direction.
+# KEPT: FIXED BOS (excludes last 3 candles), ALWAYS Entry/SL/TP, FVG / RBS / SBR / OCL / Support / Resistance / 3rd Tap / Strong OB, PAXG / BTCUSDT
 import requests
 from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
@@ -17,6 +20,7 @@ NEWS_TIMES = [
 ]
 ACTIVE_SIGNALS = {}
 ACTIVE_COUNTERS = {}
+CACHED_ANALYSIS = {}
 LOCK_MINUTES = 60
 def _is_locked_expired(locked, now_ts):
     if not locked: return True
@@ -35,6 +39,10 @@ def _check_tp_sl_hit(locked, price):
         if tp2 is not None and price <= tp2: return "TP"
         if tp1 is not None and price <= tp1: return "TP1"
     return None
+def _current_m5_bucket():
+    now = datetime.now(timezone.utc)
+    bucket_min = (now.minute // 5) * 5
+    return now.strftime("%Y-%m-%d %H:") + f"{bucket_min:02d}"
 def get_gold_spot():
     try:
         r = requests.get("https://data-asg.goldprice.org/dbXRates/USD", timeout=6, headers={"User-Agent": "Mozilla/5.0"})
@@ -301,7 +309,6 @@ def find_next_zones_v138(pair, price, m5_candles, h1_candles):
     if len(buy_z)>1: out.append({**buy_z[1], "label":"2nd BUY ZONE"})
     if len(sell_z)>1: out.append({**sell_z[1], "label":"2nd SELL ZONE"})
     return out
-# ============ COUNTER ONLY = PULLBACK ============
 def build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t):
     cfg=CONFIG[pair]
     empty={"signal":"WAIT","conf":0,"reason":"No Counter Zone - No data","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"No Counter Zone","step":"NO COUNTER ZONE","entry_type":"--","bias":"NEUTRAL","is_counter":False}
@@ -373,7 +380,6 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
     reason_short = " + ".join([p.split(" - ")[0] if " - " in p else p for p in reason_parts[:4]]) if reason_parts else "No Zone"
     alchemist_txt=f"ALCHEMIST {label} | {htf_txt} | {h1_bos_txt} | {bos_txt} | {zone_txt} | {candle_txt} | {sbr_txt} | {third_tap_txt} | {ocl_txt} | {strong_ob_txt} | Conf {confluence}/7 | REASON: {reason_short}"
     counter=build_counter_signal(pair, price, entry_candles, htf_candles, htf_dir, next_zones, candle_dir, candle_txt, in_news, news_t)
-    # ============ V13.13 MAJOR = TREND, NOT PULLBACK ============
     def make_trend_waiting(pending_dir):
         zones=[z for z in next_zones if z["dir"]==pending_dir]
         if zones:
@@ -445,17 +451,51 @@ def backtest_best(pair="XAUUSD", lookback=100):
                 if c["low"]<=tp: result="WIN"; break
         trades.append({"entry":round(entry_price,2),"dir":"BUY" if bos_dir==1 else "SELL","result":result,"time":str(candles[i]["time"]),"zone":zone["type"]})
     wins=sum(1 for t in trades if t["result"]=="WIN"); losses=sum(1 for t in trades if t["result"]=="LOSS"); total=len(trades)
-    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.13 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
+    return {"pair":pair,"total_trades":total,"wins":wins,"losses":losses,"win_rate":round((wins/total*100) if total else 0,1),"trades":trades[-10:],"note":f"ALCHEMIST V13.14 TREND - TP {cfg['tp_major']} / SL {cfg['sl_major']}"}
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
-    price, price_source=get_spot_price(pair)
-    if price==0:
-        m5=fetch_candles(pair,"5m",5)
-        price=m5[-1]["close"] if m5 else 0
-        price_source="Fallback Binance Candle"
+    # V13.14 CANDLE CLOSE CACHE - Signal only changes every 5 mins, not every second
+    bucket=_current_m5_bucket()
+    cache_key=f"{pair}_{bucket}"
+    # Always get live price for display, but signal comes from cache if same 5-min candle
+    price_live, price_source_live = get_spot_price(pair)
+    if price_live==0:
+        m5_tmp=fetch_candles(pair,"5m",5)
+        price_live=m5_tmp[-1]["close"] if m5_tmp else 0
+        price_source_live="Fallback Binance Candle"
+    # If we have a locked SNIPER, check TP/SL with live price first - if hit, clear lock and continue to fresh calc
+    now_ts=time.time()
+    locked_pre=ACTIVE_SIGNALS.get(pair)
+    if locked_pre:
+        hit_pre=_check_tp_sl_hit(locked_pre, price_live)
+        if hit_pre:
+            ACTIVE_SIGNALS.pop(pair, None)
+        elif _is_locked_expired(locked_pre, now_ts):
+            ACTIVE_SIGNALS.pop(pair, None)
+    locked_counter_pre=ACTIVE_COUNTERS.get(pair)
+    if locked_counter_pre:
+        hit_c_pre=_check_tp_sl_hit(locked_counter_pre, price_live)
+        if hit_c_pre:
+            ACTIVE_COUNTERS.pop(pair, None)
+        elif _is_locked_expired(locked_counter_pre, now_ts):
+            ACTIVE_COUNTERS.pop(pair, None)
+    # If cached for this 5-min candle AND no lock just cleared, return cached with updated live price only
+    if cache_key in CACHED_ANALYSIS:
+        cached=dict(CACHED_ANALYSIS[cache_key])
+        cached["price"]=round(price_live,2)
+        cached["price_source"]=price_source_live
+        cached["live_price"]=round(price_live,2)
+        cached["signal_frozen_until"]=f"Next signal update at next M5 candle close - {bucket} - Signal will NOT change every minute"
+        # Still update lock countdown text
+        if cached.get("is_locked"):
+            locked_now=ACTIVE_SIGNALS.get(pair)
+            if locked_now:
+                mins_left=int(LOCK_MINUTES - (now_ts - locked_now.get("locked_at",0))/60)
+                cached["lock_info"]=f"🔒 LOCKED - {mins_left} mins left - Entry {locked_now['entry']} will NOT delete"
+        return cached
+    price=price_live; price_source=price_source_live
     in_sess,sess_name=_in_session()
     in_news,news_t,news_bias=_in_news()
-    now_ts=time.time()
     locked=ACTIVE_SIGNALS.get(pair); locked_counter=ACTIVE_COUNTERS.get(pair)
     if locked:
         hit=_check_tp_sl_hit(locked, price)
@@ -480,31 +520,39 @@ def analyze(pair="XAUUSD"):
         fresh_counter = minor.get("counter", {})
     main=fresh_main; main_type=fresh_main_type
     is_locked=False; lock_info=""
+    # V13.14 ONE SIGNAL LOCK - NEVER flip to opposite direction while locked
     if locked:
-        if "SNIPER" in fresh_main["signal"] and fresh_main["signal"]!=locked["signal"]:
-            ACTIVE_SIGNALS.pop(pair, None)
-        else:
-            main={"signal": locked["signal"], "conf": locked["conf"], "reason": locked["reason"] + f" | 🔒 LOCKED {LOCK_MINUTES} mins - Entry will NOT disappear - Price now {price:.2f}", "trigger": locked["trigger"] + " | 🔒 LOCKED", "step": locked["step"] + " | 🔒 LOCKED", "alchemist": locked["alchemist"], "entry": locked["entry"], "sl": locked["sl"], "tp1": locked["tp1"], "tp2": locked["tp2"], "tp3": locked["tp3"], "entry_type": locked["entry_type"], "bias": locked["bias"], "alchemist_conf": locked.get("alchemist_conf",0), "reason_short": locked.get("reason_short",""), "reason_parts": locked.get("reason_parts",[])}
-            main_type=locked.get("mode","MAJOR"); is_locked=True
-            mins_left=int(LOCK_MINUTES - (now_ts - locked.get("locked_at",0))/60)
-            lock_info=f"🔒 LOCKED - {mins_left} mins left - Entry {locked['entry']} will NOT delete"
+        # Locked signal stays, even if fresh says opposite. Only TP/SL or 60 mins can clear it.
+        main={"signal": locked["signal"], "conf": locked["conf"], "reason": locked["reason"] + f" | 🔒 LOCKED {LOCK_MINUTES} mins - Entry will NOT disappear - Price now {price:.2f}", "trigger": locked["trigger"] + " | 🔒 LOCKED", "step": locked["step"] + " | 🔒 LOCKED", "alchemist": locked["alchemist"], "entry": locked["entry"], "sl": locked["sl"], "tp1": locked["tp1"], "tp2": locked["tp2"], "tp3": locked["tp3"], "entry_type": locked["entry_type"], "bias": locked["bias"], "alchemist_conf": locked.get("alchemist_conf",0), "reason_short": locked.get("reason_short",""), "reason_parts": locked.get("reason_parts",[])}
+        main_type=locked.get("mode","MAJOR"); is_locked=True
+        mins_left=int(LOCK_MINUTES - (now_ts - locked.get("locked_at",0))/60)
+        lock_info=f"🔒 LOCKED - {mins_left} mins left - Entry {locked['entry']} will NOT delete"
     else:
         if "SNIPER" in fresh_main["signal"] and fresh_main.get("entry") is not None:
             ACTIVE_SIGNALS[pair]={"signal": fresh_main["signal"], "conf": fresh_main["conf"], "reason": fresh_main["reason"], "trigger": fresh_main["trigger"], "step": fresh_main["step"], "alchemist": fresh_main["alchemist"], "entry": fresh_main["entry"], "sl": fresh_main["sl"], "tp1": fresh_main["tp1"], "tp2": fresh_main["tp2"], "tp3": fresh_main["tp3"], "entry_type": fresh_main["entry_type"], "bias": fresh_main["bias"], "alchemist_conf": fresh_main.get("alchemist_conf",0), "reason_short": fresh_main.get("reason_short",""), "reason_parts": fresh_main.get("reason_parts",[]), "mode": fresh_main_type, "locked_at": now_ts}
             is_locked=True; lock_info=f"🔒 JUST LOCKED NOW - Entry {fresh_main['entry']} locked for {LOCK_MINUTES} mins"
     counter=fresh_counter; is_counter_locked=False
     if locked_counter:
-        if ("COUNTER" in fresh_counter.get("signal","") or "PULLBACK" in fresh_counter.get("signal","")) and fresh_counter.get("signal")!=locked_counter.get("signal"):
-            ACTIVE_COUNTERS.pop(pair, None)
-        else:
-            counter={**locked_counter, "reason": locked_counter.get("reason","") + f" | 🔒 COUNTER LOCKED - Price now {price:.2f}", "step": locked_counter.get("step","") + " | 🔒 LOCKED"}
-            is_counter_locked=True
+        counter={**locked_counter, "reason": locked_counter.get("reason","") + f" | 🔒 COUNTER LOCKED - Price now {price:.2f}", "step": locked_counter.get("step","") + " | 🔒 LOCKED"}
+        is_counter_locked=True
     else:
         if ("COUNTER" in fresh_counter.get("signal","") or "PULLBACK" in fresh_counter.get("signal","")) and fresh_counter.get("entry") is not None:
             ACTIVE_COUNTERS[pair]={**fresh_counter, "locked_at": now_ts}; is_counter_locked=True
-    return {
+    # ============ V13.14 ONE SIGNAL ONLY - Never show both ============
+    active_mode_label="MAJOR"
+    if "SNIPER" in main["signal"]:
+        active_mode_label="MAJOR - SNIPER ACTIVE"
+        counter={"signal":"HIDDEN - MAJOR ACTIVE","conf":0,"reason":"Major SNIPER is active. Do NOT take Counter now. Wait for Major TP/SL or 60 mins.","entry":None,"sl":None,"tp1":None,"tp2":None,"tp3":None,"trigger":"MAJOR ACTIVE - NO COUNTER","step":"HIDDEN - MAJOR ACTIVE - NO COUNTER TRADE","entry_type":"--","bias":main["bias"],"is_counter":False}
+        is_counter_locked=False
+    elif "COUNTER" in counter.get("signal",""):
+        active_mode_label="COUNTER - COUNTER ACTIVE"
+        # Counter wins - Major becomes waiting, not a second signal
+        main={"signal": main["signal"], "conf": main["conf"], "reason": main["reason"] + " | ⏸️ COUNTER ACTIVE - Major is paused, take Counter only.", "trigger": main["trigger"], "step": "⏸️ COUNTER ACTIVE - Take Counter only, Major paused", "alchemist": main["alchemist"], "entry": main["entry"], "sl": main["sl"], "tp1": main["tp1"], "tp2": main["tp2"], "tp3": main["tp3"], "entry_type": main["entry_type"], "bias": main["bias"], "alchemist_conf": main.get("alchemist_conf",0), "reason_short": main.get("reason_short",""), "reason_parts": main.get("reason_parts",[])}
+    else:
+        active_mode_label="MAJOR - TREND WAITING"
+    result = {
         "pair":pair,"price":round(price,2),"price_source":price_source,"bias":main["bias"],"signal":main["signal"],
-        "type":f"ALCHEMIST V13.13 {main_type}" if "SNIPER" in main["signal"] or "TREND" in main["signal"] else "WAIT",
+        "type":f"ALCHEMIST V13.14 {main_type}" if "SNIPER" in main["signal"] or "TREND" in main["signal"] else "WAIT",
         "trigger":main["trigger"],"reason":main["reason"],"reason_short":main.get("reason_short",""),"reason_parts":main.get("reason_parts",[]),
         "conf":main["conf"],"step":main["step"] + (f" | {lock_info}" if lock_info else ""),"alchemist":main["alchemist"],"news":news_t if in_news else "No News",
         "news_active":in_news,"min_entry":main["entry"],"max_entry":main["entry"],"entry_level":main["entry"],
@@ -515,7 +563,10 @@ def analyze(pair="XAUUSD"):
         "next_sell": next((z for z in next_zones if z["dir"]==-1), None),
         "counter": counter, "counter_signal": counter.get("signal","WAIT"), "counter_entry": counter.get("entry"), "counter_sl": counter.get("sl"), "counter_tp1": counter.get("tp1"), "counter_tp2": counter.get("tp2"), "counter_reason": counter.get("reason",""), "counter_trigger": counter.get("trigger",""), "counter_step": counter.get("step",""),
         "is_locked": is_locked, "lock_info": lock_info, "is_counter_locked": is_counter_locked,
+        "active_mode": active_mode_label, "one_signal_mode": True, "signal_frozen_until": f"Next signal update at next M5 candle close - {bucket}",
         "major":{"signal":major["signal"],"entry":major["entry"],"sl":major["sl"],"tp1":major["tp1"],"tp2":major["tp2"],"tp3":major["tp3"],"conf":major["conf"],"trigger":major["trigger"],"reason":major["reason"],"reason_short":major.get("reason_short",""),"step":major["step"],"entry_type":major["entry_type"],"alchemist":major["alchemist"],"next_zones":major.get("next_zones",[]),"counter":major.get("counter",{})},
         "minor":{"signal":minor["signal"],"entry":minor["entry"],"sl":minor["sl"],"tp1":minor["tp1"],"tp2":minor["tp2"],"tp3":minor["tp3"],"conf":minor["conf"],"trigger":minor["trigger"],"reason":minor["reason"],"reason_short":minor.get("reason_short",""),"step":minor["step"],"entry_type":minor["entry_type"],"alchemist":minor["alchemist"],"next_zones":minor.get("next_zones",[]),"counter":minor.get("counter",{})},
         "active_mode":main_type,"alchemist_conf":main.get("alchemist_conf",0),
     }
+    CACHED_ANALYSIS[cache_key]=result
+    return result
