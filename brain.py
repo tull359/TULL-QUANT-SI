@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
 import time
 CONFIG = {"XAUUSD": {"sl_major": 4.0, "tp_major": 8.0, "sl_minor": 2.0, "tp_minor": 4.0}, "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0}}
-NEWS_TIMES = [("2026-12-04T13:30:00Z", "NFP"), ("2026-12-10T13:30:00Z", "CPI"), ("2026-12-17T19:00:00Z", "FOMC")]
+NEWS_TIMES = [("2026-12-04T13:30:00Z", "NFP", "No Bias"), ("2026-12-10T13:30:00Z", "CPI", "No Bias"), ("2026-12-17T19:00:00Z", "FOMC", "No Bias")]
 ACTIVE_SIGNALS = {}
 ACTIVE_COUNTERS = {}
 CACHED_ANALYSIS = {}
