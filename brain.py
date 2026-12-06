@@ -1,4 +1,3 @@
-```python
 import requests
 from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
@@ -646,4 +645,3 @@ find_next_zones_v138 = find_next_zones
 refine_recursive_no_master = refine_no_master
 build_counter_signal = build_counter
 find_next_zones_v13 = find_next_zones
-```
