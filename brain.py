@@ -448,7 +448,7 @@ def find_next_zones(pair, price, m5c, h1c):
  if len(sell) > 1: out.append({**sell[1], "label": "2nd SELL ZONE"})
  return out
 def build_counter(pair, price, ec, htf, hdir, zones, cdir, ctxt):
- cfg = CONFIG; empty = {"signal": "WAIT", "conf": 0, "reason": "No Counter Zone", "entry": None, "sl": None, "tp1": None, "tp2": None, "tp3": None, "trigger": "No Counter Zone", "step": "NO COUNTER ZONE", "entry_type": "--", "bias": "NEUTRAL", "is_counter": False}
+ cfg = CONFIG.get(pair, CONFIG["XAUUSD"]); empty = {"signal": "WAIT", "conf": 0, "reason": "No Counter Zone", "entry": None, "sl": None, "tp1": None, "tp2": None, "tp3": None, "trigger": "No Counter Zone", "step": "NO COUNTER ZONE", "entry_type": "--", "bias": "NEUTRAL", "is_counter": False}
  if hdir == 0 or not zones or not ec: return empty
  if hdir == 1:
   sz = [z for z in zones if z["dir"] == -1]; bz = [z for z in zones if z["dir"] == 1]
@@ -464,7 +464,7 @@ def build_counter(pair, price, ec, htf, hdir, zones, cdir, ctxt):
  if cdir != 1: return {"signal": "PULLBACK BUY", "conf": 55, "reason": f"PULLBACK BUY AT BUY Zone {z['price']:.2f} UNMITIGATED - Waiting rejection. Now: {ctxt}", "entry": e, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp2, "trigger": "At BUY Zone - Wait Hammer / Bullish Engulfing", "step": "AT BUY ZONE - WAIT REJECTION", "entry_type": z["type"], "bias": "BULLISH (COUNTER)", "is_counter": True}
  return {"signal": "COUNTER BUY", "conf": 78, "reason": f"COUNTER BUY Against H1 Bearish: UNMITIGATED BUY Zone {e:.2f} - {z.get('reason','')} | {ctxt}", "entry": e, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp2, "trigger": f"COUNTER BUY {z['type']} + {ctxt}", "step": "ENTER COUNTER BUY - SMALL SIZE", "entry_type": f"COUNTER {z['type']}", "bias": "BULLISH (COUNTER)", "is_counter": True}
 def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, news_t, news_bias):
- cfg = CONFIG
+ cfg = CONFIG.get(pair, CONFIG["XAUUSD"])
  if mode == "MAJOR": sl_buf = cfg["sl_major"]; tp_min = cfg["tp_major"]; ec = fetch_candles(pair, "5m", 5); htf = fetch_candles(pair, "1h", 10); m15c = fetch_candles(pair, "15m", 5); m1c = fetch_candles(pair, "1m", 5); label = "MAJOR M5"; tfl = "M5"
  else: sl_buf = cfg["sl_minor"]; tp_min = cfg["tp_minor"]; ec = fetch_candles(pair, "1m", 5); htf = fetch_candles(pair, "15m", 5); m15c = fetch_candles(pair, "5m", 5); m1c = fetch_candles(pair, "1m", 5); label = "MINOR M1 SCALP"; tfl = "M1"
  nz = find_next_zones(pair, price, ec, htf) if ec else []; rp = build_reason_parts(pair, price, ec, htf) if ec else []
