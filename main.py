@@ -1,7 +1,7 @@
 # NostalgiaForInfinityX - Clean Version for Tull
-# Trend H4 + H1 - Copy Piece 1
+# Trend H4 + H1
 
-from freqtrade.strategy import IStrategy, IntParameter
+from freqtrade.strategy import IStrategy
 from pandas import DataFrame
 import talib.abstract as ta
 
@@ -15,7 +15,8 @@ class NostalgiaForInfinityX(IStrategy):
     trailing_stop_positive = 0.01
     trailing_stop_positive_offset = 0.03
     minimal_roi = {"0": 0.10, "30": 0.05, "60": 0.02, "120": 0.0}
-      def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
+
+    def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         # H4 Trend
         dataframe['ema50_h4'] = ta.EMA(dataframe, timeperiod=50)
         dataframe['ema200_h4'] = ta.EMA(dataframe, timeperiod=200)
@@ -31,7 +32,8 @@ class NostalgiaForInfinityX(IStrategy):
         dataframe['near_ema'] = (dataframe['close'] - dataframe['ema20']).abs() / dataframe['close'] < 0.005
 
         return dataframe
-            def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
+
+    def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         # LONG - Trend UP + Pullback to EMA + RSI not overbought
         dataframe.loc[
             (
