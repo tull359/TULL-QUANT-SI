@@ -1,14 +1,118 @@
+```python
 import requests
 from datetime import datetime, timedelta, timezone
 from trigger_tables import PAIRS, MAX_ENTRY_DISTANCE
 import time
 CONFIG = {"XAUUSD": {"sl_major": 4.0, "tp_major": 8.0, "sl_minor": 2.0, "tp_minor": 4.0}, "BTCUSD": {"sl_major": 80.0, "tp_major": 160.0, "sl_minor": 40.0, "tp_minor": 80.0}}
-NEWS_TIMES = [("2026-12-04T13:30:00Z", "NFP", "No Bias"), ("2026-12-10T13:30:00Z", "CPI", "No Bias"), ("2026-12-17T19:00:00Z", "FOMC", "No Bias")]
+NEWS_TIMES = [("2026-12-04T13:30:00Z", "NFP", ""), ("2026-12-10T13:30:00Z", "CPI", ""), ("2026-12-17T19:00:00Z", "FOMC", "")]
 ACTIVE_SIGNALS = {}
 ACTIVE_COUNTERS = {}
 CACHED_ANALYSIS = {}
 ENTRY_HISTORY = {}
 LOCK_MINUTES = 60
+def _fetch_fred(series):
+ try:
+ r = requests.get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+ lines = [l.strip() for l in r.text.strip().splitlines() if l.strip()]
+ vals = []
+ for l in lines[1:]:
+ parts = l.split(",")
+ if len(parts) >= 2 and parts[1] not in ("", "."):
+ try:
+ vals.append(float(parts[1]))
+ except:
+ pass
+ if len(vals) >= 2:
+ return vals[-1], vals[-2], vals[-1] - vals[-2]
+ if len(vals) == 1:
+ return vals[0], vals[0], 0.0
+ except:
+ pass
+ return None, None, 0.0
+def _get_us_news_bias(event_name):
+ event_name = (event_name or "").upper()
+ if "NFP" in event_name:
+ pay_now, pay_prev, pay_chg = _fetch_fred("PAYEMS")
+ un_now, un_prev, un_chg = _fetch_fred("UNRATE")
+ if pay_now is None and un_now is None:
+ return "No Bias - US Data Fail"
+ score = 0
+ reasons = []
+ if pay_chg is not None:
+ if pay_chg < 0:
+ score += 2
+ reasons.append(f"Jobs FALLING PAYEMS {pay_prev:.0f}k->{pay_now:.0f}k WEAK USD")
+ elif pay_chg < 100:
+ score += 1
+ reasons.append(f"Jobs WEAK PAYEMS +{pay_chg:.0f}k WEAK USD")
+ elif pay_chg > 250:
+ score -= 2
+ reasons.append(f"Jobs STRONG PAYEMS +{pay_chg:.0f}k STRONG USD")
+ else:
+ reasons.append(f"Jobs OK PAYEMS +{pay_chg:.0f}k")
+ if un_chg is not None:
+ if un_chg > 0.1:
+ score += 2
+ reasons.append(f"Unemployment UP {un_prev:.1f}%->{un_now:.1f}% WEAK USD")
+ elif un_chg > 0:
+ score += 1
+ reasons.append(f"Unemployment UP {un_now:.1f}% WEAK USD")
+ elif un_chg < -0.1:
+ score -= 1
+ reasons.append(f"Unemployment DOWN {un_now:.1f}% STRONG USD")
+ if score >= 2:
+ return "BULLISH GOLD - BUY BIAS | " + " | ".join(reasons) + " | Weak USD = Gold UP, Expect BUY not SELL"
+ if score <= -2:
+ return "BEARISH GOLD - SELL BIAS | " + " | ".join(reasons) + " | Strong USD = Gold DOWN, Expect SELL"
+ if score > 0:
+ return "BULLISH GOLD - BUY BIAS | " + " | ".join(reasons)
+ if score < 0:
+ return "BEARISH GOLD - SELL BIAS | " + " | ".join(reasons)
+ return "NEUTRAL - Mixed US Jobs | " + " | ".join(reasons)
+ if "CPI" in event_name:
+ cpi_now, cpi_prev, cpi_chg = _fetch_fred("CPIAUCSL")
+ if cpi_now is None:
+ return "No Bias - CPI Data Fail"
+ if cpi_chg > 0.4:
+ return f"BEARISH GOLD - SELL BIAS | CPI HOT +{cpi_chg:.2f} Fed stays HAWKISH STRONG USD = Gold DOWN"
+ if cpi_chg < 0.1:
+ return f"BULLISH GOLD - BUY BIAS | CPI COOL +{cpi_chg:.2f} Fed can CUT WEAK USD = Gold UP"
+ return f"NEUTRAL CPI +{cpi_chg:.2f} | No Strong Bias"
+ if "FOMC" in event_name:
+ fed_now, fed_prev, fed_chg = _fetch_fred("FEDFUNDS")
+ cpi_now, cpi_prev, cpi_chg = _fetch_fred("CPIAUCSL")
+ un_now, un_prev, un_chg = _fetch_fred("UNRATE")
+ banks_now, banks_prev, banks_chg = _fetch_fred("BOGMBASE")
+ score = 0
+ reasons = []
+ if fed_chg < 0:
+ score += 2
+ reasons.append(f"Fed CUTTING {fed_prev:.2f}%->{fed_now:.2f}% DOVISH WEAK USD")
+ elif fed_chg > 0:
+ score -= 2
+ reasons.append(f"Fed HIKING {fed_prev:.2f}%->{fed_now:.2f}% HAWKISH STRONG USD")
+ else:
+ reasons.append(f"Fed HOLD {fed_now:.2f}%")
+ if cpi_chg is not None:
+ if cpi_chg < 0.1:
+ score += 1
+ reasons.append("Inflation COOLING -> Fed can CUT")
+ elif cpi_chg > 0.4:
+ score -= 1
+ reasons.append("Inflation HOT -> Fed stays HAWKISH")
+ if un_chg is not None and un_chg > 0.1:
+ score += 1
+ reasons.append(f"Jobs WEAK Unemployment UP {un_now:.1f}% -> Fed CUT pressure")
+ if score >= 2:
+ return "BULLISH GOLD - BUY BIAS | FOMC DOVISH | " + " | ".join(reasons) + " | Weak USD + Bank Liquidity UP = Gold UP"
+ if score <= -2:
+ return "BEARISH GOLD - SELL BIAS | FOMC HAWKISH | " + " | ".join(reasons) + " | Strong USD = Gold DOWN"
+ if score > 0:
+ return "BULLISH GOLD - BUY BIAS | FOMC Leaning DOVISH | " + " | ".join(reasons)
+ if score < 0:
+ return "BEARISH GOLD - SELL BIAS | FOMC Leaning HAWKISH | " + " | ".join(reasons)
+ return "NEUTRAL FOMC | " + " | ".join(reasons)
+ return "No Bias"
 def _is_locked_expired(locked, now_ts):
  if not locked:
  return True
@@ -140,8 +244,15 @@ def _in_news():
  for t, name, bias in NEWS_TIMES:
  dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
  d = (dt - n).total_seconds() / 60
- if 0 <= d <= 30:
- return True, f"NEWS IN {int(d)} MINS: {name}", bias
+ if -60 <= d <= 30:
+ live_bias = _get_us_news_bias(name)
+ return True, f"NEWS {name} | {live_bias}", live_bias
+ n2 = datetime.now(timezone.utc)
+ for t, name, bias in NEWS_TIMES:
+ dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
+ if dt > n2:
+ live_bias = _get_us_news_bias(name)
+ return False, f"NEXT NEWS {name} | {live_bias}", live_bias
  return False, None, "No News"
 def fetch_from_binance_symbol(symbol, interval="5m", limit=200):
  try:
@@ -735,7 +846,7 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
  if hdir == -1 and direction == 0:
  bias = "BEARISH"
  rshort = " + ".join([p.split(" - ")[0] if " - " in p else p for p in rp[:4]]) if rp else "No Zone"
- atxt = f"ALCHEMIST {label} | {htxt} | {h1btxt} | {btxt} | {ztxt} | {rtxt} | {ctxt} | {stxt} | {taptxt} | {otxt} | {obtxt} | Conf {conf}/7 | {rshort}"
+ atxt = f"ALCHEMIST {label} | {htxt} | {h1btxt} | {btxt} | {ztxt} | {rtxt} | {ctxt} | {stxt} | {taptxt} | {otxt} | {obtxt} | Conf {conf}/7 | {rshort} | NEWS BIAS: {news_bias}"
  counter = build_counter(pair, price, ec, htf, hdir, nz, cdir, ctxt)
  def waiting(pd):
  zs = [z for z in nz if z["dir"] == pd]
@@ -753,11 +864,11 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
  if pd == 1:
  slp = round(ep - sl_buf, 2)
  sig = "TREND BUY"
- rsn = f"TREND BUY WAITING Price {price:.2f} to Buy Entry {ep:.2f} {et} UNMITIGATED - {abs(price - ep):.2f} away - WHY: {why} | {rshort} | {btxt} | {ctxt} | {rtxt} | {tptxt} | {ewt} | Wait BOS + Candle to SNIPER BUY"
+ rsn = f"TREND BUY WAITING Price {price:.2f} to Buy Entry {ep:.2f} {et} UNMITIGATED - {abs(price - ep):.2f} away - WHY: {why} | {rshort} | {btxt} | {ctxt} | {rtxt} | {tptxt} | {ewt} | NEWS: {news_bias} | Wait BOS + Candle to SNIPER BUY"
  else:
  slp = round(ep + sl_buf, 2)
  sig = "TREND SELL"
- rsn = f"TREND SELL WAITING Price {price:.2f} to Sell Entry {ep:.2f} {et} UNMITIGATED - {abs(price - ep):.2f} away - WHY: {why} | {rshort} | {btxt} | {ctxt} | {rtxt} | {tptxt} | {ewt} | Wait BOS + Candle to SNIPER SELL"
+ rsn = f"TREND SELL WAITING Price {price:.2f} to Sell Entry {ep:.2f} {et} UNMITIGATED - {abs(price - ep):.2f} away - WHY: {why} | {rshort} | {btxt} | {ctxt} | {rtxt} | {tptxt} | {ewt} | NEWS: {news_bias} | Wait BOS + Candle to SNIPER SELL"
  return {"signal": sig, "conf": 55, "reason": rsn, "reason_short": rshort, "reason_parts": rp, "entry": ep, "sl": slp, "tp1": tp1, "tp2": tp2, "tp3": tp3, "trigger": f"TREND Price heading to {et} {ep:.2f} UNMITIGATED + BOS + {ctxt} | {tptxt} | {ewt}", "step": f"TREND WAITING to {ep:.2f} - {et} UNMITIGATED - WHY: {rshort} | {tptxt} | {ewt}", "alchemist": atxt, "entry_type": et, "bias": "BULLISH" if pd == 1 else "BEARISH", "alchemist_conf": conf, "bos": btxt, "candle": ctxt, "htf": htxt, "next_zones": nz, "counter": counter, "refined": rtxt, "entry_status": es, "entry_was_text": ewt, "entry_hit_price": ep if es == "ENTRY HIT" else None}
  missing = []
  if direction == 0:
@@ -774,10 +885,10 @@ def build_signal(pair, mode, price, price_source, in_sess, sess_name, in_news, n
  es, ewt, _ = _entry_status_for(sig, e, price, False)
  if direction == 1:
  sl = round(e - sl_buf, 2)
- rsn = f"TREND {label} BUY: {h1btxt} | {btxt} | WHY: {rshort} | Zone: {ztxt} | REFINED: {rtxt} | {ctxt} | {htxt} | Conf {conf}/7 | {sess_name} | {tptxt} | {ewt}"
+ rsn = f"TREND {label} BUY: {h1btxt} | {btxt} | WHY: {rshort} | Zone: {ztxt} | REFINED: {rtxt} | {ctxt} | {htxt} | Conf {conf}/7 | {sess_name} | {tptxt} | {ewt} | NEWS: {news_bias}"
  else:
  sl = round(e + sl_buf, 2)
- rsn = f"TREND {label} SELL: {h1btxt} | {btxt} | WHY: {rshort} | Zone: {ztxt} | REFINED: {rtxt} | {ctxt} | {htxt} | Conf {conf}/7 | {sess_name} | {tptxt} | {ewt}"
+ rsn = f"TREND {label} SELL: {h1btxt} | {btxt} | WHY: {rshort} | Zone: {ztxt} | REFINED: {rtxt} | {ctxt} | {htxt} | Conf {conf}/7 | {sess_name} | {tptxt} | {ewt} | NEWS: {news_bias}"
  c = 85
  if conf >= 5:
  c = 96
@@ -964,7 +1075,7 @@ def analyze(pair="XAUUSD"):
  es_final = main.get("entry_status", "ENTRY HIT")
  ewt_final = main.get("entry_was_text", "")
  hp_final = main.get("entry_hit_price", main.get("entry"))
- result = {"pair": pair, "price": round(price, 2), "price_source": ps, "bias": main["bias"], "signal": main["signal"], "type": f"ALCHEMIST V13.17 {mtype}" if "SNIPER" in main["signal"] or "TREND" in main["signal"] else "WAIT", "trigger": main["trigger"], "reason": main["reason"], "reason_short": main.get("reason_short", ""), "reason_parts": main.get("reason_parts", []), "conf": main["conf"], "step": main["step"] + (f" | {lock_info}" if lock_info else ""), "alchemist": main["alchemist"], "news": newst if inn else "No News", "news_active": inn, "min_entry": main["entry"], "max_entry": main["entry"], "entry_level": main["entry"], "sl": main["sl"], "tp1": main["tp1"], "tp2": main["tp2"], "tp3": main["tp3"], "m30_signal": main["signal"], "m30_entry": main["entry"], "m30_sl": main["sl"], "m30_tp1": main["tp1"], "m30_tp2": main["tp2"], "m30_tp3": main["tp3"], "entry_type": major["entry_type"], "next_zones": nz, "next_buy": next((z for z in nz if z["dir"] == 1), None), "next_sell": next((z for z in nz if z["dir"] == -1), None), "counter": counter, "counter_signal": counter.get("signal", "WAIT"), "counter_entry": counter.get("entry"), "counter_sl": counter.get("sl"), "counter_tp1": counter.get("tp1"), "counter_tp2": counter.get("tp2"), "counter_reason": counter.get("reason", ""), "counter_trigger": counter.get("trigger", ""), "counter_step": counter.get("step", ""), "is_locked": is_locked, "lock_info": lock_info, "is_counter_locked": is_clocked, "active_mode": amode, "one_signal_mode": True, "signal_frozen_until": f"Next update at next M5 close - {bucket}", "refined": main.get("refined", ""), "entry_status": es_final, "entry_was_text": ewt_final, "entry_hit_price": hp_final, "entry_hit_time": main.get("entry_hit_time"), "entry_history": ENTRY_HISTORY.get(pair), "major": {"signal": major["signal"], "entry": major["entry"], "sl": major["sl"], "tp1": major["tp1"], "tp2": major["tp2"], "tp3": major["tp3"], "conf": major["conf"], "trigger": major["trigger"], "reason": major["reason"], "reason_short": major.get("reason_short", ""), "step": major["step"], "entry_type": major["entry_type"], "alchemist": major["alchemist"], "next_zones": major.get("next_zones", []), "counter": major.get("counter", {}), "refined": major.get("refined", ""), "entry_status": major.get("entry_status", ""), "entry_was_text": major.get("entry_was_text", "")}, "minor": {"signal": minor["signal"], "entry": minor["entry"], "sl": minor["sl"], "tp1": minor["tp1"], "tp2": minor["tp2"], "tp3": minor["tp3"], "conf": minor["conf"], "trigger": minor["trigger"], "reason": minor["reason"], "reason_short": minor.get("reason_short", ""), "step": minor["step"], "entry_type": minor["entry_type"], "alchemist": minor["alchemist"], "next_zones": minor.get("next_zones", []), "counter": minor.get("counter", {}), "refined": minor.get("refined", ""), "entry_status": minor.get("entry_status", ""), "entry_was_text": minor.get("entry_was_text", "")}, "active_mode": mtype, "alchemist_conf": main.get("alchemist_conf", 0)}
+ result = {"pair": pair, "price": round(price, 2), "price_source": ps, "bias": main["bias"], "signal": main["signal"], "type": f"ALCHEMIST V13.17 {mtype}" if "SNIPER" in main["signal"] or "TREND" in main["signal"] else "WAIT", "trigger": main["trigger"], "reason": main["reason"], "reason_short": main.get("reason_short", ""), "reason_parts": main.get("reason_parts", []), "conf": main["conf"], "step": main["step"] + (f" | {lock_info}" if lock_info else ""), "alchemist": main["alchemist"], "news": newst if inn else "No News", "news_active": inn, "news_bias": newsb, "min_entry": main["entry"], "max_entry": main["entry"], "entry_level": main["entry"], "sl": main["sl"], "tp1": main["tp1"], "tp2": main["tp2"], "tp3": main["tp3"], "m30_signal": main["signal"], "m30_entry": main["entry"], "m30_sl": main["sl"], "m30_tp1": main["tp1"], "m30_tp2": main["tp2"], "m30_tp3": main["tp3"], "entry_type": major["entry_type"], "next_zones": nz, "next_buy": next((z for z in nz if z["dir"] == 1), None), "next_sell": next((z for z in nz if z["dir"] == -1), None), "counter": counter, "counter_signal": counter.get("signal", "WAIT"), "counter_entry": counter.get("entry"), "counter_sl": counter.get("sl"), "counter_tp1": counter.get("tp1"), "counter_tp2": counter.get("tp2"), "counter_reason": counter.get("reason", ""), "counter_trigger": counter.get("trigger", ""), "counter_step": counter.get("step", ""), "is_locked": is_locked, "lock_info": lock_info, "is_counter_locked": is_clocked, "active_mode": amode, "one_signal_mode": True, "signal_frozen_until": f"Next update at next M5 close - {bucket}", "refined": main.get("refined", ""), "entry_status": es_final, "entry_was_text": ewt_final, "entry_hit_price": hp_final, "entry_hit_time": main.get("entry_hit_time"), "entry_history": ENTRY_HISTORY.get(pair), "major": {"signal": major["signal"], "entry": major["entry"], "sl": major["sl"], "tp1": major["tp1"], "tp2": major["tp2"], "tp3": major["tp3"], "conf": major["conf"], "trigger": major["trigger"], "reason": major["reason"], "reason_short": major.get("reason_short", ""), "step": major["step"], "entry_type": major["entry_type"], "alchemist": major["alchemist"], "next_zones": major.get("next_zones", []), "counter": major.get("counter", {}), "refined": major.get("refined", ""), "entry_status": major.get("entry_status", ""), "entry_was_text": major.get("entry_was_text", "")}, "minor": {"signal": minor["signal"], "entry": minor["entry"], "sl": minor["sl"], "tp1": minor["tp1"], "tp2": minor["tp2"], "tp3": minor["tp3"], "conf": minor["conf"], "trigger": minor["trigger"], "reason": minor["reason"], "reason_short": minor.get("reason_short", ""), "step": minor["step"], "entry_type": minor["entry_type"], "alchemist": minor["alchemist"], "next_zones": minor.get("next_zones", []), "counter": minor.get("counter", {}), "refined": minor.get("refined", ""), "entry_status": minor.get("entry_status", ""), "entry_was_text": minor.get("entry_was_text", "")}, "active_mode": mtype, "alchemist_conf": main.get("alchemist_conf", 0)}
  CACHED_ANALYSIS[key] = result
  return result
 detect_ocl_with_tf = detect_ocl
@@ -976,3 +1087,4 @@ find_next_zones_v138 = find_next_zones
 refine_recursive_no_master = refine_no_master
 build_counter_signal = build_counter
 find_next_zones_v13 = find_next_zones
+```
