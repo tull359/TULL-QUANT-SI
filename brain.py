@@ -705,6 +705,3 @@ find_next_zones_v138 = find_next_zones
 refine_recursive_no_master = refine_no_master
 build_counter_signal = build_counter
 find_next_zones_v13 = find_next_zones
-```
-
-Done bro — Parts 1 to 8, all in that `code` format. Copy in order 1-8.
