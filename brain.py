@@ -254,7 +254,6 @@ def get_all_levels(candles, tf):
   d = 1 if o["price"] < candles[-1]["close"] else -1; lv.append({"dir": d, "type": f"{tf} OCL", "price": o["price"], "top": o["price"] + 1, "bottom": o["price"] - 1, "mid": o["price"], "reason": o["txt"]})
  s = detect_sbr_rbs(candles, tf)
  if s: lv.append({"dir": s["dir"], "type": f"{tf} {s['kind']}", "price": s["price"], "top": s["price"] + 1, "bottom": s["price"] - 1, "mid": s["price"], "reason": s["txt"]})
- for f in detect_fvg(candles, tf)[-6:]: lv.append({"dir": f["dir"], "type": f"{tf} FVG", "price": f["mid"], "top": f["top"], "bottom": f["bottom"], "mid": f["mid"], "reason": f["txt"]})
  hi, lo = find_swings(candles, 2)
  for _, h in hi[-3:]: lv.append({"dir": -1, "type": f"{tf} Resistance", "price": h, "top": h + 1, "bottom": h - 1, "mid": h, "reason": f"{tf} Resistance {h:.2f}"})
  for _, l in lo[-3:]: lv.append({"dir": 1, "type": f"{tf} Support", "price": l, "top": l + 1, "bottom": l - 1, "mid": l, "reason": f"{tf} Support {l:.2f}"})
@@ -267,14 +266,6 @@ def levels_inside(parent, child, ctf, direction):
    if not mitigation_status(child, lv["top"], lv["bottom"], direction)[0]: out.append(lv)
  return sorted(out, key=lambda x: abs(x["mid"] - parent["mid"]))
 def refine_to_fvg(zone, direction, candles_list):
- if not zone: return zone
- for candles, tfl in candles_list:
-  if not candles: continue
-  for f in detect_fvg(candles, tfl):
-   if f["dir"] != direction: continue
-   if zone["bottom"] - 2 <= f["mid"] <= zone["top"] + 2:
-    if mitigation_status(candles, f["top"], f["bottom"], direction)[0]: continue
-    return {"dir": direction, "mid": f["mid"], "top": f["top"], "bottom": f["bottom"], "type": f"REFINED FVG INSIDE {zone['type']} - {tfl} FVG", "reason": f"{f['txt']} INSIDE {zone['type']}"}
  return zone
 def get_htf_levels_for_tp(h1c, price):
  out = []
@@ -354,86 +345,44 @@ def get_dynamic_tps(direction, entry, nz, tp_min, sl_buf, h1c=None):
    return tp1, tp2, tp2, f"TP1 Support {tp1:.2f} | TP2 Fixed Min 3R - No Unswept Liquidity Found (swept/protected skipped)"
   return tp1, tp2, tp2, f"TP1 Support {tp1:.2f} | TP2 Unswept Liquidity {pools[0]['type']} {tp2:.2f}"
 def refine_no_master(direction, price, h1c, m15c, m5c, m1c):
- h1l = sorted([x for x in get_all_levels(h1c, "H1") if x["dir"] == direction], key=lambda x: abs(x["mid"] - price)) if h1c else []; log = []
- for h1 in h1l[:6]:
-  mh = mitigation_status(h1c, h1["top"], h1["bottom"], direction)[0]
-  if mh:
-   log.append(f"H1 {h1['type']} {h1['mid']:.2f} MITIGATED -> DROP M15"); m15i = levels_inside(h1, m15c, "M15", direction) if m15c else []
-   if not m15i:
-    a = sorted([x for x in get_all_levels(m15c, "M15") if x["dir"] == direction], key=lambda x: abs(x["mid"] - price)) if m15c else []
-    for cand in a[:3]:
-     if not mitigation_status(m15c, cand["top"], cand["bottom"], direction)[0]: m15i = [cand]; break
-   for m15 in m15i:
-    mm = mitigation_status(m15c, m15["top"], m15["bottom"], direction)[0]
-    if mm:
-     m5i = levels_inside(m15, m5c, "M5", direction) if m5c else []
-     if m5i:
-      b = m5i[0]; b = refine_to_fvg(b, direction, [(m1c, "M1"), (m5c, "M5"), (m15c, "M15")]); e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED H1 MITIGATED -> M15 MITIGATED -> M5 {b['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} MITIGATED -> M15 {m15['type']} {m15['mid']:.2f} MITIGATED -> M5 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-     m1i = levels_inside(m15, m1c, "M1", direction) if m1c else []
-     if m1i:
-      b = m1i[0]; b = refine_to_fvg(b, direction, [(m1c, "M1")]); e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED -> M1 {b['type']} UNMITIGATED"}, f"REFINED H1 MITIGATED -> M15 MITIGATED -> M5 MITIGATED -> M1 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-     continue
-    m5i = levels_inside(m15, m5c, "M5", direction) if m5c else []
-    if m5i:
-     b = m5i[0]; b = refine_to_fvg(b, direction, [(m1c, "M1"), (m5c, "M5")]); e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED H1 MITIGATED -> M15 {m15['type']} -> M5 {b['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} MITIGATED -> M15 {m15['type']} {m15['mid']:.2f} UNMITIGATED -> M5 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-    e = m15["bottom"] if direction == -1 else m15["top"]; m15r = refine_to_fvg(m15, direction, [(m5c, "M5"), (m1c, "M1")])
-    if m15r != m15:
-     e = m15r["bottom"] if direction == -1 else m15r["top"]; return ({"dir": direction, "mid": e, "top": m15r["top"], "bottom": m15r["bottom"], "type": "REFINED FVG INSIDE M15"}, f"REFINED FVG INSIDE M15 {m15r['type']} Entry {e:.2f}")
-    return ({"dir": direction, "mid": e, "top": m15["top"], "bottom": m15["bottom"], "type": f"REFINED H1 MITIGATED -> M15 {m15['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} MITIGATED -> M15 {m15['type']} {m15['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-   a = sorted([x for x in get_all_levels(m5c, "M5") if x["dir"] == direction], key=lambda x: abs(x["mid"] - price)) if m5c else []
-   for cand in a[:3]:
-    if not mitigation_status(m5c, cand["top"], cand["bottom"], direction)[0]:
-     cand = refine_to_fvg(cand, direction, [(m1c, "M1"), (m5c, "M5")]); e = cand["bottom"] if direction == -1 else cand["top"]; return ({"dir": direction, "mid": e, "top": cand["top"], "bottom": cand["bottom"], "type": f"REFINED H1 MITIGATED -> M5 {cand['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} MITIGATED -> M5 {cand['type']} {cand['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-   continue
-  m15i = levels_inside(h1, m15c, "M15", direction) if m15c else []
-  if m15i:
-   m15 = m15i[0]; mm = mitigation_status(m15c, m15["top"], m15["bottom"], direction)[0]
-   if mm:
-    m5i = levels_inside(m15, m5c, "M5", direction) if m5c else []
-    if m5i:
-     b = m5i[0]; b = refine_to_fvg(b, direction, [(m1c, "M1"), (m5c, "M5")]); e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED H1 -> M15 MITIGATED -> M5 {b['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED -> M15 MITIGATED -> M5 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-    m1i = levels_inside(m15, m1c, "M1", direction) if m1c else []
-    if m1i:
-     b = m1i[0]; e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED -> M1 {b['type']} UNMITIGATED"}, f"REFINED H1 UNMITIGATED -> M15 MITIGATED -> M1 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-    e = h1["bottom"] if direction == -1 else h1["top"]; h1r = refine_to_fvg(h1, direction, [(m15c, "M15"), (m5c, "M5"), (m1c, "M1")])
-    if h1r != h1:
-     e = h1r["bottom"] if direction == -1 else h1r["top"]; return ({"dir": direction, "mid": e, "top": h1r["top"], "bottom": h1r["bottom"], "type": "REFINED FVG INSIDE H1"}, f"REFINED FVG INSIDE H1 {h1r['type']} Entry {e:.2f}")
-    return ({"dir": direction, "mid": e, "top": h1["top"], "bottom": h1["bottom"], "type": f"{h1['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED - Lower TFs MITIGATED, using H1 Entry {e:.2f}")
-   m5i = levels_inside(m15, m5c, "M5", direction) if m5c else []
-   if m5i:
-    b = m5i[0]; b = refine_to_fvg(b, direction, [(m1c, "M1"), (m5c, "M5")]); e = b["bottom"] if direction == -1 else b["top"]; return ({"dir": direction, "mid": e, "top": b["top"], "bottom": b["bottom"], "type": f"REFINED H1 -> M15 -> M5 {b['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED -> M15 {m15['type']} {m15['mid']:.2f} UNMITIGATED -> M5 {b['type']} {b['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-   e = m15["bottom"] if direction == -1 else m15["top"]; m15r = refine_to_fvg(m15, direction, [(m5c, "M5"), (m1c, "M1")])
-   if m15r != m15:
-    e = m15r["bottom"] if direction == -1 else m15r["top"]; return ({"dir": direction, "mid": e, "top": m15r["top"], "bottom": m15r["bottom"], "type": "REFINED FVG INSIDE M15"}, f"REFINED FVG INSIDE M15 {m15r['type']} Entry {e:.2f}")
-   return ({"dir": direction, "mid": e, "top": m15["top"], "bottom": m15["bottom"], "type": f"REFINED H1 -> M15 {m15['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED -> M15 {m15['type']} {m15['mid']:.2f} UNMITIGATED Entry {e:.2f}")
-  e = h1["bottom"] if direction == -1 else h1["top"]; h1r = refine_to_fvg(h1, direction, [(m15c, "M15"), (m5c, "M5"), (m1c, "M1")])
-  if h1r != h1:
-   e = h1r["bottom"] if direction == -1 else h1r["top"]; return ({"dir": direction, "mid": e, "top": h1r["top"], "bottom": h1r["bottom"], "type": "REFINED FVG INSIDE H1"}, f"REFINED FVG INSIDE H1 {h1r['type']} Entry {e:.2f}")
-  return ({"dir": direction, "mid": e, "top": h1["top"], "bottom": h1["bottom"], "type": f"{h1['type']} UNMITIGATED"}, f"REFINED H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED Entry {e:.2f}")
- return (None, f"All levels MITIGATED H1/M15/M5/M1 - NO TRADE | {' | '.join(log)}")
+ def _first_unmitigated(candles, tf):
+  if not candles: return None
+  cands = sorted([x for x in get_all_levels(candles, tf) if x["dir"] == direction], key=lambda x: abs(x["mid"] - price))
+  for cand in cands[:6]:
+   if not mitigation_status(candles, cand["top"], cand["bottom"], direction)[0]:
+    return cand
+  return None
+ h1 = _first_unmitigated(h1c, "H1")
+ if h1:
+  e = h1["mid"]
+  return ({"dir": direction, "mid": e, "top": h1["top"], "bottom": h1["bottom"], "type": f"{h1['type']} UNMITIGATED"}, f"CLASSIC H1 {h1['type']} {h1['mid']:.2f} UNMITIGATED Entry {e:.2f}")
+ m15 = _first_unmitigated(m15c, "M15")
+ if m15:
+  e = m15["mid"]
+  return ({"dir": direction, "mid": e, "top": m15["top"], "bottom": m15["bottom"], "type": f"{m15['type']} UNMITIGATED"}, f"CLASSIC H1 MITIGATED -> M15 {m15['type']} {m15['mid']:.2f} UNMITIGATED Entry {e:.2f}")
+ m5 = _first_unmitigated(m5c, "M5")
+ if m5:
+  e = m5["mid"]
+  return ({"dir": direction, "mid": e, "top": m5["top"], "bottom": m5["bottom"], "type": f"{m5['type']} UNMITIGATED"}, f"CLASSIC H1/M15 MITIGATED -> M5 {m5['type']} {m5['mid']:.2f} UNMITIGATED Entry {e:.2f}")
+ return (None, "All classic levels MITIGATED H1/M15/M5 - NO TRADE")
 def pick_zone(candles, direction, tf="M5"):
  s = detect_sbr_rbs(candles, tf)
  if s and s["dir"] == direction:
   if not mitigation_status(candles, s["price"] + 1, s["price"] - 1, direction)[0]:
-   base = {"dir": direction, "mid": s["price"], "top": s["price"] + 1, "bottom": s["price"] - 1, "type": f"{tf} {s['kind']} UNMITIGATED"}; fvg = refine_to_fvg(base, direction, [(candles, tf)])
-   if fvg != base: return (fvg, fvg.get("reason", "") + " UNMITIGATED - FVG INSIDE SBR")
-   return (base, s["txt"] + " UNMITIGATED")
+   base = {"dir": direction, "mid": s["price"], "top": s["price"] + 1, "bottom": s["price"] - 1, "type": f"{tf} {s['kind']} UNMITIGATED"}; return (base, s["txt"] + " UNMITIGATED")
  ok = detect_strong_ob(candles, direction)[0]
  if ok:
   c = candles[-1]
   if not mitigation_status(candles, c["high"], c["low"], direction)[0]:
-   base = {"dir": direction, "mid": (c["high"] + c["low"]) / 2, "top": c["high"], "bottom": c["low"], "type": f"{tf} STRONG OB UNMITIGATED"}; fvg = refine_to_fvg(base, direction, [(candles, tf)])
-   if fvg != base: return (fvg, fvg.get("reason", "") + " UNMITIGATED - FVG INSIDE OB")
-   return (base, "Strong OB UNMITIGATED")
+   base = {"dir": direction, "mid": (c["high"] + c["low"]) / 2, "top": c["high"], "bottom": c["low"], "type": f"{tf} STRONG OB UNMITIGATED"}; return (base, "Strong OB UNMITIGATED")
  o = detect_ocl(candles, tf)
  if o:
   if not mitigation_status(candles, o["price"] + 1, o["price"] - 1, direction)[0]:
-   base = {"dir": direction, "mid": o["price"], "top": o["price"] + 1, "bottom": o["price"] - 1, "type": f"{tf} OCL UNMITIGATED"}; fvg = refine_to_fvg(base, direction, [(candles, tf)])
-   if fvg != base: return (fvg, fvg.get("reason", "") + " UNMITIGATED - FVG INSIDE OCL")
-   return (base, o["txt"] + " UNMITIGATED")
- for cand in reversed([x for x in detect_fvg(candles, tf) if x["dir"] == direction]):
-  if not mitigation_status(candles, cand["top"], cand["bottom"], direction)[0]: return ({"dir": direction, "mid": cand["mid"], "top": cand["top"], "bottom": cand["bottom"], "type": f"{tf} FVG UNMITIGATED"}, cand["txt"] + " UNMITIGATED")
- return (None, "No Unmitigated Zone")
+   base = {"dir": direction, "mid": o["price"], "top": o["price"] + 1, "bottom": o["price"] - 1, "type": f"{tf} OCL UNMITIGATED"}; return (base, o["txt"] + " UNMITIGATED")
+ for cand in detect_sr(candles, tf):
+  if cand["dir"] == direction and not mitigation_status(candles, cand["price"] + 1, cand["price"] - 1, direction)[0]:
+   base = {"dir": direction, "mid": cand["price"], "top": cand["price"] + 1, "bottom": cand["price"] - 1, "type": f"{tf} {cand['type']} UNMITIGATED"}; return (base, cand["txt"] + " UNMITIGATED")
+ return (None, "No Unmitigated Classic Zone")
 def build_reason_parts(pair, price, m5c, h1c):
  p = []
  if h1c:
@@ -442,16 +391,12 @@ def build_reason_parts(pair, price, m5c, h1c):
   o = detect_ocl(h1c, "H1")
   if o: p.append(o["txt"])
   for s in detect_sr(h1c, "H1"): p.append(s["txt"])
-  f = detect_fvg(h1c, "H1")
-  if f: p.append(f[-1]["txt"] + (" MITIGATED" if mitigation_status(h1c, f[-1]["top"], f[-1]["bottom"], f[-1]["dir"])[0] else " UNMITIGATED"))
  if m5c:
   s = detect_sbr_rbs(m5c, "M5")
   if s: p.append(s["txt"] + (" MITIGATED" if mitigation_status(m5c, s["price"] + 1, s["price"] - 1, s["dir"])[0] else " UNMITIGATED"))
   o = detect_ocl(m5c, "M5")
   if o: p.append(o["txt"])
   for s in detect_sr(m5c, "M5"): p.append(s["txt"])
-  f = detect_fvg(m5c, "M5")
-  if f: p.append(f[-1]["txt"] + (" MITIGATED" if mitigation_status(m5c, f[-1]["top"], f[-1]["bottom"], f[-1]["dir"])[0] else " UNMITIGATED"))
  return p
 def find_next_zones(pair, price, m5c, h1c):
  if not m5c or price == 0: return []
@@ -464,9 +409,6 @@ def find_next_zones(pair, price, m5c, h1c):
   if s: cand.append({"dir": s["dir"], "type": f"M5 {s['kind']}", "price": round(s["price"], 2), "top": round(s["price"] + 1, 2), "bottom": round(s["price"] - 1, 2), "reason": s["txt"]})
  for tfc, tfl in [(h1c, "H1"), (m5c, "M5")]:
   if not tfc: continue
-  lim = 40 if pair == "XAUUSD" else 800
-  for f in detect_fvg(tfc, tfl)[-4:]:
-   if abs(f["mid"] - price) < lim: cand.append({"dir": f["dir"], "type": f"{tfl} FVG", "price": round(f["mid"], 2), "top": round(f["top"], 2), "bottom": round(f["bottom"], 2), "reason": f["txt"]})
   o = detect_ocl(tfc, tfl)
   if o:
    d = 1 if o["price"] < price else -1; cand.append({"dir": d, "type": f"{tfl} OCL", "price": round(o["price"], 2), "top": round(o["price"] + 1, 2), "bottom": round(o["price"] - 1, 2), "reason": o["txt"]})
