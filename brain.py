@@ -1,4 +1,4 @@
-# brain.py - Tull SI V16.1 - PDF STRATEGY ALL BOXES - NOSTALGIA TOP
+# brain.py - Tull SI V16.2 - SIDE FILTER FIX - SELL ABOVE PRICE, BUY BELOW PRICE
 import requests
 from datetime import datetime, timezone
 from contextlib import suppress
@@ -55,17 +55,17 @@ def bias_of(candles):
 def key_levels(candles,tf,d):
     out=[]; hi,lo=swings(candles)
     if d==1:
-        for idx,lv in lo[-6:]:
+        for idx,lv in lo[-8:]:
             if not mitigated(candles,lv,1,idx): out.append({"price":lv,"type":f"{tf} Classic V UNMITIGATED","idx":idx})
-        for idx,lv in hi[-6:]:
+        for idx,lv in hi[-8:]:
             if any(c["close"]>lv for c in candles[idx+2:]) and not mitigated(candles,lv,1,idx):
                 out.append({"price":lv,"type":f"{tf} RBS UNMITIGATED","idx":idx})
         if len(lo)>=2 and len(hi)>=1 and lo[-1][1]<lo[-2][1] and candles[-1]["close"]>hi[-1][1]:
             out.append({"price":lo[-2][1],"type":f"{tf} QML UNMITIGATED","idx":lo[-1][0]})
     else:
-        for idx,lv in hi[-6:]:
+        for idx,lv in hi[-8:]:
             if not mitigated(candles,lv,-1,idx): out.append({"price":lv,"type":f"{tf} Classic A UNMITIGATED","idx":idx})
-        for idx,lv in lo[-6:]:
+        for idx,lv in lo[-8:]:
             if any(c["close"]<lv for c in candles[idx+2:]) and not mitigated(candles,lv,-1,idx):
                 out.append({"price":lv,"type":f"{tf} SBR UNMITIGATED","idx":idx})
         if len(hi)>=2 and len(lo)>=1 and hi[-1][1]>hi[-2][1] and candles[-1]["close"]<lo[-1][1]:
@@ -81,6 +81,9 @@ def key_levels(candles,tf,d):
         if d==-1 and p["close"]>p["open"] and c["close"]<c["open"] and c["close"]<=p["open"]:
             if not mitigated(candles,p["high"],-1,i): out.append({"price":p["high"],"type":f"{tf} {'Strong OB Sweep' if c['high']>p['high'] else 'Engulfing OB'} UNMITIGATED","idx":i})
     return out
+def valid_side(level,price,d,tol):
+    # BUY zone below/at price, SELL zone above/at price. Small tol for at-zone.
+    return level<=price+tol*0.3 if d==1 else level>=price-tol*0.3
 def fib_confluence(candles,level,d,tol):
     hi,lo=swings(candles)
     if not hi or not lo: return False,"No Fib"
@@ -96,11 +99,17 @@ def trendline_confluence(candles,level,d,tol):
     if x2==x1: return False,"No Trendline"
     proj=y2+(y2-y1)/(x2-x1)*(len(candles)-x2)
     return abs(level-proj)<=tol,f"Trendline {proj:.2f} taps {len(pts)}"
-def refine(pair,d,htf_level):
-    cand=[]
+def refine(pair,d,htf_level,price):
+    tol=CONFIG[pair]["tol"]; cand=[]
     for tf,label in (("15m","M15"),("5m","M5")):
         cand+=key_levels(fetch_candles(pair,tf),label,d)
-    return sorted(cand,key=lambda x:abs(x["price"]-htf_level))[0] if cand else None
+    # Only refined inside HTF zone AND correct side of price
+    cand=[x for x in cand if abs(x["price"]-htf_level)<=tol and valid_side(x["price"],price,d,tol)]
+    if cand: return sorted(cand,key=lambda x:abs(x["price"]-htf_level))[0]
+    # No valid refinement: use HTF level itself if correct side, else invalid
+    if valid_side(htf_level,price,d,tol):
+        return {"price":htf_level,"type":"HTF level (no valid M15/M5 refinement inside zone)"}
+    return None
 def confirmation(pair,d):
     c=fetch_candles(pair,"5m")
     if len(c)<5: return False,"No M5"
@@ -123,27 +132,32 @@ def next_liquidity(pair,d,entry):
 def build_signal(pair,price,name,bias_tf,d,htf):
     cfg=CONFIG[pair]; tol=cfg["tol"]; side="BUY" if d==1 else "SELL"
     wait={"signal":f"WAIT - {name} {side}","conf":0,"entry":round(price,2),"sl":None,"tp1":None,"tp2":None,"step":"CHILL - NO SETUP","fresh":"WAITING FRESH","reason":""}
-    levels=key_levels(htf,bias_tf,d)
+    levels=[x for x in key_levels(htf,bias_tf,d) if valid_side(x["price"],price,d,tol)]
     if not levels:
-        wait["reason"]=f"{name} {bias_tf} {side} | No unmitigated HTF key level"; return wait
-    htf_lv=sorted(levels,key=lambda x:abs(x["price"]-price))[0]
-    refined=refine(pair,d,htf_lv["price"])
-    if not refined:
-        wait.update({"entry":round(htf_lv["price"],2),"reason":f"{name} HTF {htf_lv['type']} {htf_lv['price']:.2f} | No M15/M5 unmitigated refinement"}); return wait
+        wait["reason"]=f"{name} {bias_tf} {side} | No unmitigated HTF level {'below' if d==1 else 'above'} price {price:.2f}. DO NOT ENTER NOW"; return wait
+    levels=sorted(levels,key=lambda x:abs(x["price"]-price))
+    chosen=None
+    for htf_lv in levels:
+        refined=refine(pair,d,htf_lv["price"],price)
+        if refined: chosen=(htf_lv,refined); break
+    if not chosen:
+        wait["reason"]=f"{name} {side} | HTF levels wrong side of price {price:.2f}, invalid. DO NOT ENTER NOW"; return wait
+    htf_lv,refined=chosen
     entry=round(refined["price"],2); dist=abs(price-entry); near=dist<=tol
     fib_ok,fib_txt=fib_confluence(htf,entry,d,tol); tl_ok,tl_txt=trendline_confluence(htf,entry,d,tol)
-    confluence=fib_ok or tl_ok or any(k in refined["type"] for k in ("SBR","RBS","QML","OCL","OB"))
+    confluence=fib_ok or tl_ok or any(k in refined["type"] for k in ("SBR","RBS","QML","OCL","OB","HTF"))
     conf_ok,conf_txt=confirmation(pair,d)
     sl=round(entry-cfg["sl"],2) if d==1 else round(entry+cfg["sl"],2); risk=abs(entry-sl)
     liq=next_liquidity(pair,d,entry)
     tp1=round(liq,2) if abs(liq-entry)>=risk*2 else round(entry+risk*2,2) if d==1 else round(entry-risk*2,2)
     tp2=round(entry+risk*3,2) if d==1 else round(entry-risk*3,2)
-    reason=f"{name} {bias_tf} {side} | HTF {htf_lv['type']} {htf_lv['price']:.2f} -> REFINED {refined['type']} {entry:.2f} dist {dist:.2f} | Confluence {confluence} ({fib_txt}; {tl_txt}) | {conf_txt} | TP liquidity {liq:.2f}"
+    direction_to_zone="price must pull DOWN to zone" if d==1 else "price must rally UP to zone"
+    reason=f"{name} {bias_tf} {side} | Price {price:.2f} | HTF {htf_lv['type']} {htf_lv['price']:.2f} -> REFINED {refined['type']} {entry:.2f} dist {dist:.2f}, {direction_to_zone} | Confluence {confluence} ({fib_txt}; {tl_txt}) | {conf_txt} | TP liquidity {liq:.2f}"
     if near and confluence and conf_ok:
-        return {"signal":f"{name} {side}","conf":85,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"reason":reason,"step":f"ENTER {name} {side} at {entry:.2f} {refined['type']}","fresh":"FRESH SIGNAL"}
+        return {"signal":f"{name} {side}","conf":85,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"reason":reason,"step":f"ENTER {name} {side} NOW at {entry:.2f} {refined['type']}","fresh":"FRESH SIGNAL"}
     wait.update({"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"conf":55 if near else 40,
-    "reason":reason+" | WAIT: "+("price far from refined unmitigated, do not chase" if not near else "at zone, wait BOS/rejection/engulfing"),
-    "step":f"WAITING REFINED {entry:.2f} {refined['type']}" if not near else f"AT REFINED ZONE {entry:.2f} - WAIT CONFIRMATION"})
+    "reason":reason+" | DO NOT ENTER NOW: "+(f"{direction_to_zone} {entry:.2f} first" if not near else "at zone, wait BOS/rejection/engulfing"),
+    "step":f"WAIT - {direction_to_zone.upper()} {entry:.2f}" if not near else f"AT REFINED ZONE {entry:.2f} - WAIT CONFIRMATION"})
     return wait
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair="XAUUSD"
@@ -176,10 +190,11 @@ def backtest_best(pair="XAUUSD",lookback=100):
     if len(candles)<100: return {"pair":pair,"total_trades":0,"wins":0,"losses":0,"win_rate":0,"note":"Not enough candles","trades":[]}
     cfg=CONFIG[pair]; trades=[]
     for i in range(60,len(candles)-6):
-        sub=candles[:i+1]; d=bias_of(sub); levels=key_levels(sub,"H1",d)
+        sub=candles[:i+1]; d=bias_of(sub); price=candles[i]["close"]
+        levels=[x for x in key_levels(sub,"H1",d) if valid_side(x["price"],price,d,cfg["tol"])]
         if not levels: continue
-        entry=sorted(levels,key=lambda x:abs(x["price"]-candles[i]["close"]))[0]["price"]
-        if abs(candles[i]["close"]-entry)>cfg["tol"]: continue
+        entry=sorted(levels,key=lambda x:abs(x["price"]-price))[0]["price"]
+        if abs(price-entry)>cfg["tol"]: continue
         sl=entry-cfg["sl"] if d==1 else entry+cfg["sl"]; tp=entry+cfg["tp"] if d==1 else entry-cfg["tp"]; res="BE"
         for c in candles[i+1:i+7]:
             if d==1:
