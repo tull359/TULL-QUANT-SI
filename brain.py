@@ -1,171 +1,107 @@
-# brain.py - Tull SI V15 - MAJOR + COUNTER + SCALP + NOSTALGIA
-# Simple version. No Freqtrade. Only requests.
-import requests, time
+# brain.py - Tull SI V15.1 - MAJOR + PULLBACK + NOSTALGIA - NO SCALP
+import requests
 from datetime import datetime, timezone
 from contextlib import suppress
 try:
     from trigger_tables import PAIRS
 except:
     PAIRS = ["XAUUSD", "BTCUSD"]
-
 CONFIG = {"XAUUSD": {"sl": 4.0, "tp": 8.0}, "BTCUSD": {"sl": 80.0, "tp": 160.0}}
 CACHE = {}
-
 def _fetch(symbol, interval, limit=300):
     with suppress(Exception):
-        r = requests.get("https://api.binance.com/api/v3/klines",
-            params={"symbol": symbol, "interval": interval, "limit": limit}, timeout=10)
+        r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": symbol, "interval": interval, "limit": limit}, timeout=10)
         d = r.json()
         if isinstance(d, list) and d:
-            return [{"time": datetime.fromtimestamp(x[0]/1000), "open": float(x[1]),
-                     "high": float(x[2]), "low": float(x[3]), "close": float(x[4]),
-                     "volume": float(x[5])} for x in d]
+            return [{"time": datetime.fromtimestamp(x[0]/1000), "open": float(x[1]), "high": float(x[2]), "low": float(x[3]), "close": float(x[4]), "volume": float(x[5])} for x in d]
     return []
-
 def fetch_candles(pair, interval="5m", days=5):
     lim = 300 if interval in ("1h","4h") else 200
-    if pair == "BTCUSD":
-        return _fetch("BTCUSDT", interval, lim)
+    if pair == "BTCUSD": return _fetch("BTCUSDT", interval, lim)
     return _fetch("PAXGUSDT", interval, lim) or _fetch("XAUTUSDT", interval, lim)
-
 def get_spot_price(pair="XAUUSD"):
     if pair == "XAUUSD":
         with suppress(Exception):
-            r = requests.get("https://api.gold-api.com/price/XAU", timeout=6)
-            p = float(r.json().get("price", 0))
+            r = requests.get("https://api.gold-api.com/price/XAU", timeout=6); p = float(r.json().get("price", 0))
             if 1000 < p < 10000: return p, "Gold-API"
         c = fetch_candles(pair, "5m")
         if c: return c[-1]["close"], "Binance PAXG"
     else:
         with suppress(Exception):
-            r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6)
-            p = float(r.json().get("price", 0))
+            r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6); p = float(r.json().get("price", 0))
             if p > 1000: return p, "Binance BTCUSDT"
     return 0, "No Price"
-
 def _ema(vals, period):
     if len(vals) < period: return None
     k = 2/(period+1); e = sum(vals[:period])/period
     for v in vals[period:]: e = v*k + e*(1-k)
     return e
-
 def _rsi(vals, period=14):
     if len(vals) < period+1: return 50.0
     g = l = 0.0
     for i in range(-period, 0):
         d = vals[i]-vals[i-1]; g += max(d,0); l += max(-d,0)
-    if l == 0: return 100.0
-    return 100 - (100/(1+(g/period)/(l/period)))
-
+    return 100.0 if l == 0 else 100 - (100/(1+(g/period)/(l/period)))
 def analyze_nostalgia(pair, price):
     cfg = CONFIG[pair]
-    h4 = [c["close"] for c in fetch_candles(pair, "4h")]
-    h1 = [c["close"] for c in fetch_candles(pair, "1h")]
-    wait = {"signal":"WAIT - NOSTALGIA","conf":0,"entry":round(price,2),"sl":None,
-            "tp1":None,"tp2":None,"step":"CHILL - NO SETUP","fresh":"WAITING","reason":""}
+    h4 = [c["close"] for c in fetch_candles(pair, "4h")]; h1 = [c["close"] for c in fetch_candles(pair, "1h")]
+    wait = {"signal":"WAIT - NOSTALGIA","conf":0,"entry":round(price,2),"sl":None,"tp1":None,"tp2":None,"step":"CHILL - NO SETUP","fresh":"WAITING FRESH","reason":""}
     if len(h4) < 200 or len(h1) < 50:
         wait["reason"] = f"Not enough candles H4:{len(h4)} H1:{len(h1)}"; return wait
-    e50h4, e200h4 = _ema(h4,50), _ema(h4,200)
-    e20, e50, rsi = _ema(h1,20), _ema(h1,50), _rsi(h1)
-    close = price or h1[-1]
-    up, down = e50h4 > e200h4, e50h4 < e200h4
-    near = abs(close-e20)/close < 0.005
+    e50h4, e200h4, e20, e50, rsi = _ema(h4,50), _ema(h4,200), _ema(h1,20), _ema(h1,50), _rsi(h1)
+    close = price or h1[-1]; up, down = e50h4 > e200h4, e50h4 < e200h4; near = abs(close-e20)/close < 0.005
     base = f"H4 EMA50 {e50h4:.2f} vs EMA200 {e200h4:.2f} | H1 EMA20 {e20:.2f} EMA50 {e50:.2f} | RSI {rsi:.1f} | NearEMA {near}"
     if up and close > e20 and close > e50 and near and 45 < rsi < 70:
-        e = round(close,2)
-        return {"signal":"NOSTALGIA BUY","conf":75,"entry":e,"sl":round(e-cfg["sl"],2),
-                "tp1":round(e+cfg["tp"],2),"tp2":round(e+cfg["tp"]*2,2),
-                "reason":"Trend UP + pullback to EMA20 + RSI ok | "+base,
-                "step":"ENTER NOSTALGIA BUY - SMALL SIZE","fresh":"FRESH SIGNAL"}
+        e = round(close,2); return {"signal":"NOSTALGIA BUY","conf":75,"entry":e,"sl":round(e-cfg["sl"],2),"tp1":round(e+cfg["tp"],2),"tp2":round(e+cfg["tp"]*2,2),"reason":"Trend UP + pullback to EMA20 + RSI ok | "+base,"step":"ENTER NOSTALGIA BUY - SMALL SIZE","fresh":"FRESH SIGNAL"}
     if down and close < e20 and close < e50 and near and 30 < rsi < 55:
-        e = round(close,2)
-        return {"signal":"NOSTALGIA SELL","conf":75,"entry":e,"sl":round(e+cfg["sl"],2),
-                "tp1":round(e-cfg["tp"],2),"tp2":round(e-cfg["tp"]*2,2),
-                "reason":"Trend DOWN + pullback to EMA20 + RSI ok | "+base,
-                "step":"ENTER NOSTALGIA SELL - SMALL SIZE","fresh":"FRESH SIGNAL"}
+        e = round(close,2); return {"signal":"NOSTALGIA SELL","conf":75,"entry":e,"sl":round(e+cfg["sl"],2),"tp1":round(e-cfg["tp"],2),"tp2":round(e-cfg["tp"]*2,2),"reason":"Trend DOWN + pullback to EMA20 + RSI ok | "+base,"step":"ENTER NOSTALGIA SELL - SMALL SIZE","fresh":"FRESH SIGNAL"}
     wait["reason"] = ("H4 Trend UP, waiting pullback to EMA20 | " if up else "H4 Trend DOWN, waiting pullback to EMA20 | ") + base
-    wait["entry"] = round(e20,2)
-    return wait
-
-def _zones(pair, price, candles):
+    wait["entry"] = round(e20,2); return wait
+def _zones(price, candles):
     if not candles: return []
     hi = max(c["high"] for c in candles[-50:]); lo = min(c["low"] for c in candles[-50:])
-    return [
-        {"dir":1,"label":"NEXT BUY ZONE UNMITIGATED","type":"Support","price":round(lo,2),
-         "top":round(lo+1,2),"bottom":round(lo-1,2),"distance":round(abs(price-lo),2),
-         "reason":f"Support {lo:.2f} UNMITIGATED","mitigated":False},
-        {"dir":-1,"label":"NEXT SELL ZONE UNMITIGATED","type":"Resistance","price":round(hi,2),
-         "top":round(hi+1,2),"bottom":round(hi-1,2),"distance":round(abs(price-hi),2),
-         "reason":f"Resistance {hi:.2f} UNMITIGATED","mitigated":False},
-    ]
-
+    return [{"dir":1,"label":"NEXT BUY ZONE UNMITIGATED","type":"Support","price":round(lo,2),"top":round(lo+1,2),"bottom":round(lo-1,2),"distance":round(abs(price-lo),2),"reason":f"Support {lo:.2f} UNMITIGATED","mitigated":False},
+            {"dir":-1,"label":"NEXT SELL ZONE UNMITIGATED","type":"Resistance","price":round(hi,2),"top":round(hi+1,2),"bottom":round(hi-1,2),"distance":round(abs(price-hi),2),"reason":f"Resistance {hi:.2f} UNMITIGATED","mitigated":False}]
 def analyze(pair="XAUUSD"):
     if pair not in PAIRS: pair = "XAUUSD"
-    bucket = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:") + f"{(datetime.now(timezone.utc).minute//5)*5:02d}"
-    key = pair+"_"+bucket
+    now = datetime.now(timezone.utc); bucket = now.strftime("%Y-%m-%d %H:") + f"{(now.minute//5)*5:02d}"; key = pair+"_"+bucket
     price, src = get_spot_price(pair)
     if key in CACHE:
         c = dict(CACHE[key]); c["price"] = round(price,2); c["price_source"] = src; return c
-    cfg = CONFIG[pair]
-    h1 = fetch_candles(pair, "1h"); m5 = fetch_candles(pair, "5m")
-    closes_h1 = [c["close"] for c in h1]
-    e20 = _ema(closes_h1,20) or price; e50 = _ema(closes_h1,50) or price
-    rsi = _rsi(closes_h1) if closes_h1 else 50
-    bias_dir = 1 if e20 > e50 else -1
-    bias = "BULLISH" if bias_dir == 1 else "BEARISH"
-    zones = _zones(pair, price, m5 or h1)
-    nostalgia = analyze_nostalgia(pair, price)
-    # MAJOR = with H1 trend, entry at EMA20 pullback
-    entry = round(e20,2)
+    cfg = CONFIG[pair]; h1 = fetch_candles(pair, "1h"); m5 = fetch_candles(pair, "5m"); closes = [c["close"] for c in h1]
+    e20 = _ema(closes,20) or price; e50 = _ema(closes,50) or price; rsi = _rsi(closes) if closes else 50
+    bias_dir = 1 if e20 > e50 else -1; bias = "BULLISH" if bias_dir == 1 else "BEARISH"
+    zones = _zones(price, m5 or h1); nostalgia = analyze_nostalgia(pair, price); entry = round(e20,2)
     if bias_dir == 1:
-        signal = "TREND BUY"; sl = round(entry-cfg["sl"],2)
-        tp1 = round(entry+cfg["tp"],2); tp2 = round(entry+cfg["tp"]*2,2)
-        counter = {"signal":"PULLBACK SELL","conf":45,"entry":zones[1]["price"] if len(zones)>1 else entry,
-                   "sl":round((zones[1]["price"] if len(zones)>1 else entry)+cfg["sl"]/2,2),
-                   "tp1":round(price,2),"tp2":round(e20,2),"step":"PULLBACK SELL - SMALL SIZE",
-                   "reason":"Counter against H1 Bullish, at Resistance. Small size only.","fresh":"FRESH SIGNAL"}
+        signal = "TREND BUY"; sl = round(entry-cfg["sl"],2); tp1 = round(entry+cfg["tp"],2); tp2 = round(entry+cfg["tp"]*2,2)
+        ce = zones[1]["price"] if len(zones)>1 else entry
+        counter = {"signal":"PULLBACK SELL","conf":45,"entry":ce,"sl":round(ce+cfg["sl"]/2,2),"tp1":round(price,2),"tp2":round(e20,2),"step":"PULLBACK SELL - SMALL SIZE","reason":"Counter against H1 Bullish, at Resistance. Small size only.","fresh":"FRESH SIGNAL"}
     else:
-        signal = "TREND SELL"; sl = round(entry+cfg["sl"],2)
-        tp1 = round(entry-cfg["tp"],2); tp2 = round(entry-cfg["tp"]*2,2)
-        counter = {"signal":"PULLBACK BUY","conf":45,"entry":zones[0]["price"] if zones else entry,
-                   "sl":round((zones[0]["price"] if zones else entry)-cfg["sl"]/2,2),
-                   "tp1":round(price,2),"tp2":round(e20,2),"step":"PULLBACK BUY - SMALL SIZE",
-                   "reason":"Counter against H1 Bearish, at Support. Small size only.","fresh":"FRESH SIGNAL"}
+        signal = "TREND SELL"; sl = round(entry+cfg["sl"],2); tp1 = round(entry-cfg["tp"],2); tp2 = round(entry-cfg["tp"]*2,2)
+        ce = zones[0]["price"] if zones else entry
+        counter = {"signal":"PULLBACK BUY","conf":45,"entry":ce,"sl":round(ce-cfg["sl"]/2,2),"tp1":round(price,2),"tp2":round(e20,2),"step":"PULLBACK BUY - SMALL SIZE","reason":"Counter against H1 Bearish, at Support. Small size only.","fresh":"FRESH SIGNAL"}
     reason = f"H1 EMA20 {e20:.2f} vs EMA50 {e50:.2f} = {bias} | RSI {rsi:.1f} | Price {price:.2f} | NOSTALGIA: {nostalgia['signal']} - {nostalgia['reason']}"
-    result = {"pair":pair,"price":round(price,2),"price_source":src,"bias":bias,
-        "signal":signal,"trigger":reason,"reason":reason,"reason_short":f"{bias} H1 + Nostalgia {nostalgia['signal']}",
-        "reason_parts":[f"H1 Bias {bias}", f"RSI {rsi:.1f}", f"Nostalgia: {nostalgia['reason']}"],
-        "conf":60,"step":f"{signal} WAITING to {entry:.2f} EMA20 pullback","alchemist":reason,
-        "alchemist_conf":4,"news":"No News","news_active":False,"news_bias":"No News",
-        "min_entry":entry,"max_entry":entry,"entry_level":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,
-        "entry_type":"EMA20 Pullback","next_zones":zones,"counter":counter,
-        "counter_signal":counter["signal"],"counter_entry":counter["entry"],
-        "counter_sl":counter["sl"],"counter_tp1":counter["tp1"],"counter_tp2":counter["tp2"],
-        "nostalgia":nostalgia,"active_mode":"MAJOR - TREND WAITING","is_locked":False,
-        "entry_status":"WAITING FOR ENTRY","entry_was_text":f"Entry GONNA BE {entry:.2f} - Price {price:.2f}",
-        "major":{"signal":signal,"entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"conf":60,"reason":reason,"step":"MAJOR"},
-        "minor":{"signal":"WAIT","entry":entry,"sl":sl,"tp1":tp1,"tp2":tp2,"conf":0,"reason":"Scalp derived in main","step":"CHILL"}}
-    CACHE[key] = result
-    return result
-
+    result = {"pair":pair,"price":round(price,2),"price_source":src,"bias":bias,"signal":signal,"trigger":reason,"reason":reason,
+        "reason_short":f"{bias} H1 + Nostalgia {nostalgia['signal']}","reason_parts":[f"H1 Bias {bias}",f"RSI {rsi:.1f}",f"Nostalgia: {nostalgia['reason']}"],
+        "conf":60,"step":f"{signal} WAITING to {entry:.2f} EMA20 pullback","alchemist":reason,"alchemist_conf":4,
+        "news":"No News","news_active":False,"news_bias":"No News","min_entry":entry,"max_entry":entry,"entry_level":entry,
+        "sl":sl,"tp1":tp1,"tp2":tp2,"tp3":tp2,"entry_type":"EMA20 Pullback","next_zones":zones,"counter":counter,
+        "counter_signal":counter["signal"],"counter_entry":counter["entry"],"counter_sl":counter["sl"],"counter_tp1":counter["tp1"],"counter_tp2":counter["tp2"],
+        "nostalgia":nostalgia,"active_mode":"MAJOR - TREND WAITING","is_locked":False,"fresh":"WAITING FRESH",
+        "entry_status":"WAITING FOR ENTRY","entry_was_text":f"Entry GONNA BE {entry:.2f} - Price {price:.2f}"}
+    CACHE[key] = result; return result
 def backtest_best(pair="XAUUSD", lookback=100):
     candles = fetch_candles(pair, "1h")
-    if len(candles) < 220:
-        return {"pair":pair,"total_trades":0,"wins":0,"losses":0,"win_rate":0,"note":"Not enough candles","trades":[]}
-    cfg = CONFIG[pair]; trades = []
-    closes = [c["close"] for c in candles]
+    if len(candles) < 220: return {"pair":pair,"total_trades":0,"wins":0,"losses":0,"win_rate":0,"note":"Not enough candles","trades":[]}
+    cfg = CONFIG[pair]; trades = []; closes = [c["close"] for c in candles]
     for i in range(60, len(candles)-6):
-        e20 = _ema(closes[:i+1],20); e50 = _ema(closes[:i+1],50); rsi = _rsi(closes[:i+1])
+        e20, e50, rsi = _ema(closes[:i+1],20), _ema(closes[:i+1],50), _rsi(closes[:i+1])
         if not e20 or not e50: continue
-        close = closes[i]; near = abs(close-e20)/close < 0.005
-        direction = 0
+        close = closes[i]; near = abs(close-e20)/close < 0.005; direction = 0
         if e20 > e50 and close > e20 and near and 45 < rsi < 70: direction = 1
         if e20 < e50 and close < e20 and near and 30 < rsi < 55: direction = -1
         if direction == 0: continue
-        ep = candles[i+1]["open"]
-        sl = ep-cfg["sl"] if direction==1 else ep+cfg["sl"]
-        tp = ep+cfg["tp"] if direction==1 else ep-cfg["tp"]
-        res = "BE"
+        ep = candles[i+1]["open"]; sl = ep-cfg["sl"] if direction==1 else ep+cfg["sl"]; tp = ep+cfg["tp"] if direction==1 else ep-cfg["tp"]; res = "BE"
         for c in candles[i+1:i+7]:
             if direction==1:
                 if c["low"] <= sl: res="LOSS"; break
@@ -173,11 +109,6 @@ def backtest_best(pair="XAUUSD", lookback=100):
             else:
                 if c["high"] >= sl: res="LOSS"; break
                 if c["low"] <= tp: res="WIN"; break
-        trades.append({"entry":round(ep,2),"dir":"BUY" if direction==1 else "SELL",
-                       "result":res,"time":str(candles[i]["time"]),"zone":"Nostalgia EMA Pullback"})
-    wins = sum(1 for t in trades if t["result"]=="WIN")
-    losses = sum(1 for t in trades if t["result"]=="LOSS")
-    tot = len(trades)
-    return {"pair":pair,"total_trades":tot,"wins":wins,"losses":losses,
-            "win_rate":round(wins/tot*100,1) if tot else 0,"trades":trades[-10:],
-            "note":f"Nostalgia backtest H1 TP {cfg['tp']} / SL {cfg['sl']} - BE not counted as win"}
+        trades.append({"entry":round(ep,2),"dir":"BUY" if direction==1 else "SELL","result":res,"time":str(candles[i]["time"]),"zone":"Nostalgia EMA Pullback"})
+    wins = sum(1 for t in trades if t["result"]=="WIN"); losses = sum(1 for t in trades if t["result"]=="LOSS"); tot = len(trades)
+    return {"pair":pair,"total_trades":tot,"wins":wins,"losses":losses,"win_rate":round(wins/tot*100,1) if tot else 0,"trades":trades[-10:],"note":f"Nostalgia backtest H1 TP {cfg['tp']} / SL {cfg['sl']}"}
